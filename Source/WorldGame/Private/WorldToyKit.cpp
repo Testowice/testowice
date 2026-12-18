@@ -11,7 +11,7 @@ namespace WorldToy
 	{
 		UMaterialInterface* B = Base ? Base : UMaterial::GetDefaultMaterial(MD_Surface);
 		OutClay = UMaterialInstanceDynamic::Create(B, Outer);
-		OutClay->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.80f, 0.78f, 0.75f));
+		OutClay->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.82f, 0.82f, 0.82f));
 		OutClay->SetScalarParameterValue(TEXT("Roughness"), 0.85f);
 		OutDark = UMaterialInstanceDynamic::Create(B, Outer);
 		OutDark->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.16f, 0.16f, 0.17f));

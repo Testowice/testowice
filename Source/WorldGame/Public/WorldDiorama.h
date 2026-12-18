@@ -47,7 +47,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float RoofPitchMin = 25.f;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float RoofPitchMax = 55.f;
 
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Clay = FLinearColor(0.80f, 0.78f, 0.75f);
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Clay = FLinearColor(0.82f, 0.82f, 0.82f);
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float ClayRoughness = 0.85f;
 
 	// hard references (set in the constructor) so the cook packs them

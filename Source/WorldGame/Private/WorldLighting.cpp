@@ -1,4 +1,4 @@
-#include "WorldLighting.h"
+﻿#include "WorldLighting.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
@@ -15,7 +15,7 @@ AWorldLighting::AWorldLighting()
 	Sun->SetMobility(EComponentMobility::Movable);
 	Sun->SetRelativeRotation(FRotator(-48.f, 125.f, 0.f));
 	Sun->SetIntensity(7.f);
-	Sun->SetLightColor(FLinearColor(1.0f, 0.95f, 0.88f));
+	Sun->SetLightColor(FLinearColor::White);   // v2.2: neutral (author: white, not cream)
 	Sun->LightSourceAngle = 4.f;           // wide sun = soft shadow edges, toy look
 	Sun->SetAtmosphereSunLight(true);
 
@@ -39,8 +39,9 @@ AWorldLighting::AWorldLighting()
 	FPostProcessSettings& P = Post->Settings;
 	P.bOverride_AutoExposureMethod = true;              P.AutoExposureMethod = AEM_Manual;
 	P.bOverride_AutoExposureApplyPhysicalCameraExposure = true; P.AutoExposureApplyPhysicalCameraExposure = false;
-	P.bOverride_AutoExposureBias = true;                P.AutoExposureBias = -0.9f;
-	P.bOverride_ColorSaturation = true;                 P.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	P.bOverride_AutoExposureBias = true;                P.AutoExposureBias = -0.65f;   // v2.2 brighter: white clay reads white
+	P.bOverride_ColorSaturation = true;                 P.ColorSaturation = FVector4(1.f, 1.f, 1.f, 1.f);
+	P.bOverride_WhiteTemp = true;                       P.WhiteTemp = 5800.f;   // cancels the warm tint the atmosphere gives the sun
 	P.bOverride_VignetteIntensity = true;               P.VignetteIntensity = 0.35f;
 	P.bOverride_BloomIntensity = true;                  P.BloomIntensity = 0.3f;
 }
