@@ -18,6 +18,14 @@ namespace WorldToy
 		OutDark->SetScalarParameterValue(TEXT("Roughness"), 0.55f);
 	}
 
+	UMaterialInstanceDynamic* MakeMark(UObject* Outer, UMaterialInterface* Base)
+	{
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base ? Base : UMaterial::GetDefaultMaterial(MD_Surface), Outer);
+		M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.42f, 0.41f, 0.40f));
+		M->SetScalarParameterValue(TEXT("Roughness"), 0.9f);
+		return M;
+	}
+
 	void ApplyMats(UMeshComponent* C, UMaterialInstanceDynamic* Clay, UMaterialInstanceDynamic* Dark)
 	{
 		if (!C) return;

@@ -48,7 +48,7 @@ AWorldPerson::AWorldPerson()
 
 	Ring = Mesh(TEXT("Ring"), DiscAsset, Capsule, FVector(0, 0, -CapZ + 2.f));
 	Ring->SetUsingAbsoluteRotation(true);
-	Ring->SetRelativeScale3D(FVector(1.3f, 1.3f, 0.02f));
+	Ring->SetRelativeScale3D(FVector(1.2f, 1.2f, 0.01f));
 	Ring->SetVisibility(false);
 	Ring->SetCastShadow(false);
 
@@ -67,8 +67,9 @@ void AWorldPerson::BeginPlay()
 	WorldToy::MakeMats(this, ToyMaterial, C, D);
 	Clay = C; Dark = D;
 	for (UStaticMeshComponent* M : { BodyMesh.Get(), LegL.Get(), LegR.Get(), ArmL.Get(), ArmR.Get() }) WorldToy::ApplyMats(M, Clay, Dark);
-	Ring->SetMaterial(0, Dark);
-	Marker->SetMaterial(0, Dark);
+	UMaterialInstanceDynamic* Mark = WorldToy::MakeMark(this, ToyMaterial);
+	Ring->SetMaterial(0, Mark);
+	Marker->SetMaterial(0, Mark);
 	Yaw = GetActorRotation().Yaw;
 	PlaceAt(FVector2D(GetActorLocation()), Yaw);
 }

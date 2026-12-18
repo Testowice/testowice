@@ -54,7 +54,7 @@ AWorldCar::AWorldCar()
 	Ring = Mesh(TEXT("Ring"), RingAsset, Box);
 	Ring->SetUsingAbsoluteRotation(true);
 	Ring->SetRelativeLocation(FVector(0, 0, -BoxZ + 2.f));
-	Ring->SetRelativeScale3D(FVector(5.4f, 5.4f, 0.02f));
+	Ring->SetRelativeScale3D(FVector(5.0f, 5.0f, 0.01f));
 	Ring->SetVisibility(false);
 	Ring->SetCastShadow(false);
 }
@@ -67,7 +67,7 @@ void AWorldCar::BeginPlay()
 	Clay = C; Dark = D;
 	WorldToy::ApplyMats(BodyMesh, Clay, Dark);
 	for (UStaticMeshComponent* W : Wheels) WorldToy::ApplyMats(W, Clay, Dark);
-	Ring->SetMaterial(0, Dark);
+	Ring->SetMaterial(0, WorldToy::MakeMark(this, ToyMaterial));
 	Yaw = GetActorRotation().Yaw;
 	FollowGround(0.f, true);
 }

@@ -13,6 +13,8 @@ namespace WorldToy
 {
 	/** Clay and dark instances of the toy material (same values as the diorama clay). */
 	void MakeMats(UObject* Outer, UMaterialInterface* Base, UMaterialInstanceDynamic*& OutClay, UMaterialInstanceDynamic*& OutDark);
+	/** Soft grey for the selection ring and the walk target disc (visible on clay, not as heavy as Dark). */
+	UMaterialInstanceDynamic* MakeMark(UObject* Outer, UMaterialInterface* Base);
 	/** Puts Dark on slots whose name contains "Dark", Clay on the rest. */
 	void ApplyMats(UMeshComponent* C, UMaterialInstanceDynamic* Clay, UMaterialInstanceDynamic* Dark);
 	/** Ground height (top of land, roads, ponds; only world-static things) at XY, probing down from FromZ + 30 cm

@@ -187,6 +187,13 @@ void AWorldPlayerController::PlayerTick(float Dt)
 		if (!ShotPath.IsEmpty())
 		{
 			const double T = GetWorld()->GetRealTimeSeconds();
+			static double NextLog = 1.0;
+			if (T > NextLog)
+			{
+				NextLog += 1.0;
+				if (Car.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f car at %.1f %.1f m yaw %.0f speed %.1f km/h"), T, Car->GetActorLocation().X / 100.f, Car->GetActorLocation().Y / 100.f, Car->Yaw, Car->GetSpeedKmh());
+				if (Person.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f figure at %.1f %.1f m walking %d leg %.0f"), T, Person->GetActorLocation().X / 100.f, Person->GetActorLocation().Y / 100.f, Person->IsWalking() ? 1 : 0, Person->LegL->GetRelativeRotation().Pitch);
+			}
 			if (!bShot && T > 6.0) { bShot = true; FScreenshotRequest::RequestScreenshot(ShotPath, false, false); }
 			if (T > 9.0) { ShotPath.Empty(); UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
 		}
