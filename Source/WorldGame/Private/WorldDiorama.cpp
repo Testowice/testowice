@@ -1,8 +1,7 @@
 #include "WorldDiorama.h"
-#include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -24,36 +23,22 @@ AWorldDiorama::AWorldDiorama()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cy(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Co(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sp(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	// own matte toy material (tools/make_content.py)
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Toy(TEXT("/Game/World/Materials/M_WorldToy.M_WorldToy"));
 	CubeMesh = Cu.Object; CylinderMesh = Cy.Object; ConeMesh = Co.Object; SphereMesh = Sp.Object; ToyMaterial = Toy.Object;
-}
 
-UMaterialInstanceDynamic* AWorldDiorama::Mat(const FLinearColor& C)
-{
-	const int32 I = MatColors.IndexOfByKey(C);
-	if (I != INDEX_NONE) return Mats[I];
-	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ToyMaterial ? ToyMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface), this);
-	M->SetVectorParameterValue(TEXT("Color"), C);
-	Mats.Add(M);
-	MatColors.Add(C);
-	return M;
-}
-
-UStaticMeshComponent* AWorldDiorama::Add(UStaticMesh* Mesh, const FVector& Pos, const FRotator& Rot, const FVector& ScaleM, const FLinearColor& C, bool bCollide)
-{
-	UStaticMeshComponent* S = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
-	S->CreationMethod = EComponentCreationMethod::UserConstructionScript;   // rebuilt by every construction, never saved
-	S->SetStaticMesh(Mesh);
-	S->SetupAttachment(RootComponent);
-	S->SetRelativeLocationAndRotation(Pos, Rot);
-	S->SetRelativeScale3D(ScaleM);
-	S->SetMaterial(0, Mat(C));
-	S->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
-	S->SetCollisionResponseToAllChannels(ECR_Block);
-	S->RegisterComponent();
-	AddInstanceComponent(S);
-	return S;
+	auto Make = [this](const TCHAR* Name, UStaticMesh* M)
+	{
+		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		C->SetupAttachment(RootComponent);
+		C->SetStaticMesh(M);
+		C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);   // camera ground traces hit land, roofs, crowns
+		C->SetCollisionResponseToAllChannels(ECR_Block);
+		return C;
+	};
+	Cubes = Make(TEXT("Cubes"), CubeMesh);
+	Cylinders = Make(TEXT("Cylinders"), CylinderMesh);
+	Cones = Make(TEXT("Cones"), ConeMesh);
+	Spheres = Make(TEXT("Spheres"), SphereMesh);
 }
 
 void AWorldDiorama::OnConstruction(const FTransform& Transform)
@@ -65,101 +50,149 @@ void AWorldDiorama::OnConstruction(const FTransform& Transform)
 void AWorldDiorama::BeginPlay()
 {
 	Super::BeginPlay();
-	// a cooked game does not run construction for actors loaded with the map, and the parts are transient: build them here
-	if (Mats.Num() == 0) Build();
+	// the cooked game does not run construction for actors loaded with the map: build again here (cheap, instanced)
+	Build();
+}
+
+void AWorldDiorama::Put(UInstancedStaticMeshComponent* C, const FVector& Pos, const FQuat& Rot, const FVector& ScaleM)
+{
+	C->AddInstance(FTransform(Rot, Pos, ScaleM), false);
+}
+
+void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float Wh, float Pitch)
+{
+	// walls: W along local X (ridge direction), D across
+	const FQuat Q = FRotator(0, Yaw, 0).Quaternion();
+	const FVector X = Q.GetAxisX(), Y = Q.GetAxisY();
+	const FVector C(P.X, P.Y, 0);
+	Put(Cubes, C + FVector(0, 0, Wh * 0.5f), Q, FVector(W, D, Wh) / 100.f);
+
+	// gable: a square bar turned 45 deg about the ridge, exactly as long as the walls and as wide as the house,
+	// so its lower half sits inside the walls and only the triangle above them shows (no part sticks out).
+	// Only a 45 deg pitch works: a non-square bar turned 45 deg is a skewed rhombus (scale is applied before rotation).
+	const float Half = D * 0.5f;
+	const float Side = Half * UE_SQRT_2;
+	const FQuat Bar = Q * FRotator(0, 0, 45).Quaternion();
+	const float RidgeH = Half;   // 45 deg
+	Pitch = 45.f;
+	Put(Cubes, C + FVector(0, 0, Wh), Bar, FVector(W / 100.f, Side / 100.f, Side / 100.f));
+	// two roof slabs with overhang, lying on the gable faces
+	const float Over = 45.f, T = 14.f;
+	const float Slope = FMath::Sqrt(Half * Half + RidgeH * RidgeH);
+	const float Ang = FMath::RadiansToDegrees(FMath::Atan2(RidgeH, Half));
+	for (int32 s = -1; s <= 1; s += 2)
+	{
+		// built from axes (no roll sign guessing): UpSlope runs from the eave on side s up to the ridge
+		const FVector UpSlope = (-s * Y * Half + FVector::UpVector * RidgeH).GetSafeNormal();
+		const FVector Normal = (s * Y * RidgeH + FVector::UpVector * Half).GetSafeNormal();
+		const FQuat Tilt = FRotationMatrix::MakeFromXY(X, UpSlope).ToQuat();
+		const FVector Mid = C + Y * (s * Half * 0.5f) + FVector(0, 0, Wh + RidgeH * 0.5f);
+		Put(Cubes, Mid + Normal * (T * 0.5f) - UpSlope * (Over * 0.5f), Tilt, FVector((W + 2 * Over) / 100.f, (Slope + Over) / 100.f, T / 100.f));
+	}
+	// chimney, door
+	Put(Cubes, C + X * (W * 0.28f) + Y * (Half * 0.35f) + FVector(0, 0, Wh + RidgeH * 0.75f), Q, FVector(0.6f, 0.6f, RidgeH / 100.f * 0.9f + 0.6f));
+	Put(Cubes, C - Y * (Half + 6) + FVector(0, 0, 110), Q, FVector(1.1f, 0.12f, 2.2f));
 }
 
 void AWorldDiorama::Build()
 {
-	Mats.Reset();
-	MatColors.Reset();
-	UStaticMesh* Cube = CubeMesh; UStaticMesh* Cyl = CylinderMesh; UStaticMesh* Cone = ConeMesh; UStaticMesh* Sphere = SphereMesh;
-	if (!Cube || !Cyl || !Cone || !Sphere) return;
+	for (UInstancedStaticMeshComponent* C : { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get() }) if (C) C->ClearInstances();
+	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh) return;
+
+	ClayMat = UMaterialInstanceDynamic::Create(ToyMaterial ? ToyMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface), this);
+	ClayMat->SetVectorParameterValue(TEXT("Color"), Clay);
+	ClayMat->SetScalarParameterValue(TEXT("Roughness"), ClayRoughness);
+	for (UInstancedStaticMeshComponent* C : { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get() }) C->SetMaterial(0, ClayMat);
 
 	FRandomStream R(Seed);
 	const float H = Size * 0.5f;
 	const float S = Size / 100.f;   // basic shapes are 1 m
+	const FQuat I = FQuat::Identity;
 
-	// slab: grass top (0..-30 cm), earth under it, a darker band at the bottom
-	Add(Cube, FVector(0, 0, -15), FRotator::ZeroRotator, FVector(S, S, 0.3f), Grass, true);
-	Add(Cube, FVector(0, 0, -30 - (Thickness - 120) * 0.5f), FRotator::ZeroRotator, FVector(S - 0.02f, S - 0.02f, (Thickness - 120) / 100.f), Earth);
-	Add(Cube, FVector(0, 0, -Thickness + 45), FRotator::ZeroRotator, FVector(S - 0.04f, S - 0.04f, 0.9f), Earth * 0.6f);
+	// slab, with a thin plinth step near the bottom
+	Put(Cubes, FVector(0, 0, -Thickness * 0.5f), I, FVector(S, S, Thickness / 100.f));
+	Put(Cubes, FVector(0, 0, -Thickness + 60), I, FVector(S + 1.2f, S + 1.2f, 1.2f));
+
+	// road grid: raised slabs (relief reads well in clay), slightly off a regular spacing
+	const float RoadW = 700.f;
+	TArray<float> RoadsX, RoadsY;   // RoadsX: roads running along X at these Y; RoadsY: along Y at these X
+	for (float V = -H + RoadSpacing * 0.6f; V < H - RoadSpacing * 0.4f; V += RoadSpacing)
+	{
+		RoadsX.Add(V + R.FRandRange(-600, 600));
+		RoadsY.Add(V + R.FRandRange(-600, 600));
+	}
+	for (float Y : RoadsX) Put(Cubes, FVector(0, Y, 4), I, FVector(S - 4.f, RoadW / 100.f, 0.16f));
+	for (float X : RoadsY) Put(Cubes, FVector(X, 0, 5), I, FVector(RoadW / 100.f, S - 4.f, 0.18f));
+	auto OnRoad = [&](const FVector2D& P, float Rad)
+	{
+		for (float Y : RoadsX) if (FMath::Abs(P.Y - Y) < RoadW * 0.5f + Rad) return true;
+		for (float X : RoadsY) if (FMath::Abs(P.X - X) < RoadW * 0.5f + Rad) return true;
+		return FMath::Abs(P.X) > H - Rad - 100 || FMath::Abs(P.Y) > H - Rad - 100;
+	};
 
 	TArray<FSpot> Used;
-	// two roads crossing (slightly off centre), with a dashed middle line
-	const float RoadW = 700.f, RoadY = -H * 0.15f, RoadX = H * 0.1f;
-	Add(Cube, FVector(0, RoadY, 2), FRotator::ZeroRotator, FVector(S, RoadW / 100.f, 0.04f), Road);
-	Add(Cube, FVector(RoadX, 0, 3), FRotator::ZeroRotator, FVector(RoadW / 100.f, S, 0.04f), Road);
-	for (float X = -H + 300; X < H - 300; X += 800)
-		if (FMath::Abs(X - RoadX) > RoadW) Add(Cube, FVector(X, RoadY, 5), FRotator::ZeroRotator, FVector(3.f, 0.2f, 0.02f), FLinearColor(0.95f, 0.93f, 0.85f));
-	for (float X = -H; X < H; X += 400) { Used.Add({ FVector2D(X, RoadY), RoadW * 0.5f + 150 }); Used.Add({ FVector2D(RoadX, X), RoadW * 0.5f + 150 }); }
-
-	// pond
+	// ponds: shallow rim + flat water disc, slightly sunk
+	for (int32 i = 0, Tries = 0; i < Ponds && Tries < 200; ++Tries)
 	{
-		const FVector2D P(-H * 0.55f, H * 0.45f);
-		const float Rad = 1300.f;
-		Add(Cyl, FVector(P.X, P.Y, 0), FRotator::ZeroRotator, FVector(Rad / 50.f, Rad / 50.f * 0.8f, 0.03f), Water);
-		Add(Cyl, FVector(P.X, P.Y, -1), FRotator::ZeroRotator, FVector(Rad / 50.f + 0.6f, Rad / 50.f * 0.8f + 0.6f, 0.02f), FLinearColor(0.78f, 0.70f, 0.50f));
-		Used.Add({ P, Rad + 200 });
+		const float Rad = R.FRandRange(900, 1800);
+		const FVector2D P(R.FRandRange(-H, H), R.FRandRange(-H, H));
+		if (OnRoad(P, Rad + 200) || !Free(Used, P, Rad + 200)) continue;
+		const float Sq = R.FRandRange(0.65f, 1.0f);
+		Put(Cylinders, FVector(P.X, P.Y, 4), I, FVector((Rad + 70) / 50.f, (Rad + 70) / 50.f * Sq, 0.08f));
+		Put(Cylinders, FVector(P.X, P.Y, -4), I, FVector(Rad / 50.f, Rad / 50.f * Sq, 0.2f));
+		Used.Add({ P, Rad + 150 });
+		++i;
 	}
 
-	// houses along the roads, facing them
-	const FLinearColor Walls[] = { {0.93f,0.87f,0.72f}, {0.95f,0.70f,0.66f}, {0.68f,0.82f,0.92f}, {0.97f,0.86f,0.45f}, {0.85f,0.92f,0.80f}, {0.96f,0.96f,0.94f} };
-	const FLinearColor Roofs[] = { {0.75f,0.25f,0.18f}, {0.35f,0.36f,0.42f}, {0.55f,0.30f,0.20f}, {0.20f,0.45f,0.55f} };
-	for (int32 i = 0, Tries = 0; i < Houses && Tries < Houses * 40; ++Tries)
+	// houses beside roads, door facing the road
+	for (int32 i = 0, Tries = 0; i < Houses && Tries < Houses * 60; ++Tries)
 	{
 		const bool bAlongX = R.FRand() < 0.5f;
+		const TArray<float>& Lines = bAlongX ? RoadsX : RoadsY;
+		if (Lines.Num() == 0) break;
+		const float Line = Lines[R.RandRange(0, Lines.Num() - 1)];
 		const float Side = R.FRand() < 0.5f ? -1.f : 1.f;
-		const float W = R.FRandRange(600, 1000), D = R.FRandRange(600, 900), Wh = R.FRandRange(350, 650);
-		const float Off = RoadW * 0.5f + 250 + D * 0.5f;
-		const float Along = R.FRandRange(-H + 900, H - 900);
-		const FVector2D P = bAlongX ? FVector2D(Along, RoadY + Side * Off) : FVector2D(RoadX + Side * Off, Along);
+		const float W = R.FRandRange(700, 1200), D = R.FRandRange(550, 800), Wh = R.FRandRange(320, 600);
+		const float Off = RoadW * 0.5f + 300 + D * 0.5f;
+		const float Along = R.FRandRange(-H + 800, H - 800);
+		const FVector2D P = bAlongX ? FVector2D(Along, Line + Side * Off) : FVector2D(Line + Side * Off, Along);
 		const float Rad = FMath::Max(W, D) * 0.6f;
-		// keep clear of the crossing road
-		if (bAlongX ? FMath::Abs(P.X - RoadX) < RoadW * 0.5f + Rad + 150 : FMath::Abs(P.Y - RoadY) < RoadW * 0.5f + Rad + 150) continue;
-		bool bOk = true;
-		for (const FSpot& U : Used) if (U.R > RoadW * 0.5f + 100 && U.R < RoadW * 0.5f + 200) continue; else if (FVector2D::Distance(U.P, P) < U.R + Rad) { bOk = false; break; }
-		if (!bOk) continue;
-		const float Yaw = bAlongX ? 0.f : 90.f;
-		const FLinearColor Wc = Walls[R.RandRange(0, UE_ARRAY_COUNT(Walls) - 1)];
-		const FLinearColor Rc = Roofs[R.RandRange(0, UE_ARRAY_COUNT(Roofs) - 1)];
-		Add(Cube, FVector(P.X, P.Y, Wh * 0.5f), FRotator(0, Yaw, 0), FVector(W, D, Wh) / 100.f, Wc, true);
-		// pitched roof: a square bar turned 45 degrees about its length, lower half hidden in the walls
-		const float RoofSide = D * 0.5f * 1.414f * 1.08f;
-		UStaticMeshComponent* Roof = Add(Cube, FVector(P.X, P.Y, Wh), FRotator(0, Yaw, 0), FVector((W + 60) / 100.f, RoofSide / 100.f, RoofSide / 100.f), Rc);
-		Roof->SetRelativeRotation(FRotator(0, Yaw, 0).Quaternion() * FRotator(0, 0, 45).Quaternion());
-		// door on the road side
-		const FVector2D ToRoad = bAlongX ? FVector2D(0, -Side) : FVector2D(-Side, 0);
-		const FVector2D Dp = P + ToRoad * (D * 0.5f + 4);
-		Add(Cube, FVector(Dp.X, Dp.Y, 110), FRotator(0, Yaw, 0), FVector(1.1f, 0.1f, 2.2f), FLinearColor(0.30f, 0.20f, 0.14f));
+		// clear of the other roads (its own road is at Off, further than Rad from the house centre's edge test)
+		bool bBad = !Free(Used, P, Rad);
+		for (float Y : RoadsX) if (!(bAlongX && Y == Line) && FMath::Abs(P.Y - Y) < RoadW * 0.5f + Rad + 100) bBad = true;
+		for (float X : RoadsY) if (!(!bAlongX && X == Line) && FMath::Abs(P.X - X) < RoadW * 0.5f + Rad + 100) bBad = true;
+		if (bBad || FMath::Abs(P.X) > H - Rad || FMath::Abs(P.Y) > H - Rad) continue;
+		// local -Y faces the road: yaw so that -Y points from the house to the road
+		const float Yaw = bAlongX ? (Side > 0 ? 0.f : 180.f) : (Side > 0 ? -90.f : 90.f);
+		if (i < 3) UE_LOG(LogTemp, Log, TEXT("WORLDHOUSE %d at %.0f %.0f m yaw %.0f"), i, P.X / 100.f, P.Y / 100.f, Yaw);
+		House(P, Yaw, W, D, Wh, 45.f);
 		Used.Add({ P, Rad });
 		++i;
 	}
 
-	// trees: round (sphere crown) and pointed (cone crown)
-	const FLinearColor Leaves[] = { {0.18f,0.45f,0.16f}, {0.26f,0.55f,0.20f}, {0.14f,0.36f,0.18f}, {0.40f,0.60f,0.22f} };
-	for (int32 i = 0, Tries = 0; i < Trees && Tries < Trees * 30; ++Tries)
+	// trees: round and pointed, in loose clumps
+	for (int32 i = 0, Tries = 0; i < Trees && Tries < Trees * 20; ++Tries)
 	{
-		const FVector2D P(R.FRandRange(-H + 250, H - 250), R.FRandRange(-H + 250, H - 250));
-		const float Sz = R.FRandRange(0.8f, 1.5f);
-		if (!Free(Used, P, 180 * Sz)) continue;
-		const FLinearColor L = Leaves[R.RandRange(0, UE_ARRAY_COUNT(Leaves) - 1)];
-		Add(Cyl, FVector(P.X, P.Y, 100 * Sz), FRotator::ZeroRotator, FVector(0.35f, 0.35f, 2.0f) * Sz, FLinearColor(0.40f, 0.26f, 0.16f));
+		FVector2D P(R.FRandRange(-H, H), R.FRandRange(-H, H));
+		if (i > 0 && R.FRand() < 0.6f) { FVector2D Q = Used.Last().P; P = Q + FVector2D(R.FRandRange(-700, 700), R.FRandRange(-700, 700)); }
+		const float Sz = R.FRandRange(0.8f, 1.6f);
+		if (OnRoad(P, 150 * Sz) || !Free(Used, P, 150 * Sz)) continue;
+		Put(Cylinders, FVector(P.X, P.Y, 100 * Sz), I, FVector(0.3f, 0.3f, 2.0f) * Sz);
 		if (R.FRand() < 0.6f)
-			Add(Sphere, FVector(P.X, P.Y, 330 * Sz), FRotator::ZeroRotator, FVector(3.0f, 3.0f, 3.2f) * Sz, L, true);
+			Put(Spheres, FVector(P.X, P.Y, 330 * Sz), I, FVector(3.0f, 3.0f, 3.2f) * Sz);
 		else
-			Add(Cone, FVector(P.X, P.Y, 380 * Sz), FRotator::ZeroRotator, FVector(2.6f, 2.6f, 4.4f) * Sz, L * 0.85f, true);
-		Used.Add({ P, 160 * Sz });
+			Put(Cones, FVector(P.X, P.Y, 380 * Sz), I, FVector(2.6f, 2.6f, 4.4f) * Sz);
+		Used.Add({ P, 150 * Sz });
 		++i;
 	}
 
 	// rocks
 	for (int32 i = 0, Tries = 0; i < Rocks && Tries < Rocks * 30; ++Tries)
 	{
-		const FVector2D P(R.FRandRange(-H + 200, H - 200), R.FRandRange(-H + 200, H - 200));
-		const float Sz = R.FRandRange(0.6f, 2.0f);
-		if (!Free(Used, P, 80 * Sz)) continue;
-		Add(Sphere, FVector(P.X, P.Y, 15 * Sz), FRotator(0, R.FRandRange(0, 360), 0), FVector(1.6f, 1.2f, 0.8f) * Sz, FLinearColor(0.55f, 0.55f, 0.57f) * R.FRandRange(0.8f, 1.1f));
+		const FVector2D P(R.FRandRange(-H, H), R.FRandRange(-H, H));
+		const float Sz = R.FRandRange(0.6f, 2.2f);
+		if (OnRoad(P, 80 * Sz) || !Free(Used, P, 80 * Sz)) continue;
+		Put(Spheres, FVector(P.X, P.Y, 15 * Sz), FRotator(0, R.FRandRange(0, 360), 0).Quaternion(), FVector(1.6f, 1.2f, 0.8f) * Sz);
 		Used.Add({ P, 80 * Sz });
 		++i;
 	}

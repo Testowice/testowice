@@ -26,11 +26,11 @@ public:
 
 	// limits (cm, degrees)
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float MinDist = 800.f;
-	UPROPERTY(EditAnywhere, Category = "World|Camera") float MaxDist = 30000.f;
+	UPROPERTY(EditAnywhere, Category = "World|Camera") float MaxDist = 60000.f;
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float MinPitch = -85.f;
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float MaxPitch = -15.f;
 	/** focus may not leave this square around the origin (half size, cm) */
-	UPROPERTY(EditAnywhere, Category = "World|Camera") float BoundsHalf = 7000.f;
+	UPROPERTY(EditAnywhere, Category = "World|Camera") float BoundsHalf = 15500.f;
 	/** how fast values reach their goals (higher = snappier) */
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float Smooth = 10.f;
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float Fov = 40.f;
@@ -38,12 +38,12 @@ public:
 	// start view, also used by ResetView
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float StartYaw = 30.f;
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float StartPitch = -34.f;
-	UPROPERTY(EditAnywhere, Category = "World|Camera") float StartDist = 17000.f;
+	UPROPERTY(EditAnywhere, Category = "World|Camera") float StartDist = 22000.f;
 
 	/** miniature (tilt-shift) look: shallow depth of field focused on the focus point */
 	UPROPERTY(EditAnywhere, Category = "World|Camera") bool bMiniature = true;
-	/** blur strength: f-stop = MiniatureStrength / distance in m, so the blur looks the same at every zoom */
-	UPROPERTY(EditAnywhere, Category = "World|Camera") float MiniatureStrength = 2.5f;
+	/** blur: f-stop = MiniatureStrength / distance in m (same look at every zoom); HIGHER = LESS blur */
+	UPROPERTY(EditAnywhere, Category = "World|Camera") float MiniatureStrength = 5.0f;
 
 	// state: current values and goals
 	FVector Focus = FVector::ZeroVector, FocusGoal = FVector::ZeroVector;

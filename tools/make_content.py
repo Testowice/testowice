@@ -30,6 +30,7 @@ def make_material():
     spec = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -500, 400)
     spec.set_editor_property("r", 0.3)
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
     mel.recompile_material(mat)
     eal.save_asset(path, only_if_is_dirty=False)
     log("material", path)

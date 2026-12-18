@@ -7,11 +7,13 @@
 class UStaticMesh;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UInstancedStaticMeshComponent;
 
 /**
- * Test diorama: a square slab of land with earth sides (a "model on a table") and theme-neutral toy props
- * (roads, houses, trees, a pond, rocks) made of engine basic shapes. Everything is rebuilt from Seed in
- * OnConstruction, so it shows in the editor too. Placeholder until the scenario is chosen.
+ * Test diorama in white clay: a square slab of land (a "model on a table") with a grid of roads, houses with
+ * gabled roofs, trees, ponds and rocks, all from engine basic shapes in one clay material. Rebuilt from Seed
+ * in OnConstruction (editor) and in BeginPlay (cooked game). Placeholder until the scenario is chosen.
+ * One instanced component per shape, so hundreds of houses and trees stay cheap.
  */
 UCLASS()
 class WORLDGAME_API AWorldDiorama : public AActor
@@ -25,28 +27,31 @@ public:
 	void Build();
 
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Seed = 7;
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") float Size = 12000.f;      // cm, square side
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") float Thickness = 600.f;   // cm, earth under the grass
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Houses = 14;
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Trees = 90;
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Rocks = 12;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float Size = 30000.f;      // cm, square side
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float Thickness = 800.f;   // cm, slab under the ground
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float RoadSpacing = 7500.f; // cm between parallel roads
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Houses = 70;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Trees = 450;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Rocks = 40;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Ponds = 3;
 
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Grass = FLinearColor(0.30f, 0.56f, 0.22f);
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Earth = FLinearColor(0.42f, 0.27f, 0.16f);
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Road = FLinearColor(0.50f, 0.50f, 0.53f);
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Water = FLinearColor(0.16f, 0.46f, 0.80f);
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Clay = FLinearColor(0.80f, 0.78f, 0.75f);
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float ClayRoughness = 0.85f;
 
-	// hard references (set in the constructor) so the cook packs them: the built parts are transient and reference nothing
+	// hard references (set in the constructor) so the cook packs them
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> CylinderMesh;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> ConeMesh;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UMaterialInterface> ToyMaterial;
 
-private:
-	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Mats;
-	TArray<FLinearColor> MatColors;
+	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Cubes;
+	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Cylinders;
+	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Cones;
+	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Spheres;
 
-	UMaterialInstanceDynamic* Mat(const FLinearColor& C);
-	UStaticMeshComponent* Add(UStaticMesh* Mesh, const FVector& Pos, const FRotator& Rot, const FVector& ScaleM, const FLinearColor& C, bool bCollide = false);
+private:
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ClayMat;
+	void Put(UInstancedStaticMeshComponent* C, const FVector& Pos, const FQuat& Rot, const FVector& ScaleM);
+	void House(const FVector2D& P, float Yaw, float W, float D, float Wh, float RoofPitchDeg);
 };

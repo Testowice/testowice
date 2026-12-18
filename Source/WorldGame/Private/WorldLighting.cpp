@@ -31,7 +31,7 @@ AWorldLighting::AWorldLighting()
 	Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Fog"));
 	Fog->SetupAttachment(RootComponent);
 	Fog->SetFogDensity(0.004f);
-	Fog->SetStartDistance(15000.f);
+	Fog->SetStartDistance(30000.f);
 
 	Post = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Post"));
 	Post->SetupAttachment(RootComponent);
@@ -39,7 +39,7 @@ AWorldLighting::AWorldLighting()
 	FPostProcessSettings& P = Post->Settings;
 	P.bOverride_AutoExposureMethod = true;              P.AutoExposureMethod = AEM_Manual;
 	P.bOverride_AutoExposureApplyPhysicalCameraExposure = true; P.AutoExposureApplyPhysicalCameraExposure = false;
-	P.bOverride_AutoExposureBias = true;                P.AutoExposureBias = -0.4f;
+	P.bOverride_AutoExposureBias = true;                P.AutoExposureBias = -0.9f;
 	P.bOverride_ColorSaturation = true;                 P.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
 	P.bOverride_VignetteIntensity = true;               P.VignetteIntensity = 0.35f;
 	P.bOverride_BloomIntensity = true;                  P.BloomIntensity = 0.3f;

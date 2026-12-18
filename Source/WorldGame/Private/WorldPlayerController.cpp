@@ -85,7 +85,7 @@ void AWorldPlayerController::PlayerTick(float Dt)
 	AWorldCameraPawn* C = Cam();
 	if (!C) return;
 
-	// test shots: -world_shot=C:/path/file.png [-world_view=yaw,pitch,distM] [-world_nomini]: shot at 6 s, quit at 9 s
+	// test shots: -world_shot=C:/path/file.png [-world_view=yaw,pitch,distM[,focusXm,focusYm]] [-world_nomini]: shot at 6 s, quit at 9 s
 	{
 		static FString ShotPath;
 		static bool bParsed = false, bShot = false;
@@ -97,7 +97,8 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_view="), View, false))
 			{
 				TArray<FString> P; View.ParseIntoArray(P, TEXT(","));
-				if (P.Num() == 3) { C->Yaw = C->YawGoal = FCString::Atof(*P[0]); C->Pitch = C->PitchGoal = FCString::Atof(*P[1]); C->Dist = C->DistGoal = FCString::Atof(*P[2]) * 100.f; }
+				if (P.Num() >= 5) C->SetFocusNow(FVector(FCString::Atof(*P[3]) * 100.f, FCString::Atof(*P[4]) * 100.f, 0.f));
+				if (P.Num() >= 3) { C->Yaw = C->YawGoal = FCString::Atof(*P[0]); C->Pitch = C->PitchGoal = FCString::Atof(*P[1]); C->Dist = C->DistGoal = FCString::Atof(*P[2]) * 100.f; }
 			}
 			if (FParse::Param(FCommandLine::Get(), TEXT("world_nomini"))) C->bMiniature = false;
 			if (!ShotPath.IsEmpty()) bHelp = false;
