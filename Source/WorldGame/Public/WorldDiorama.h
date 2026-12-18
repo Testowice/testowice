@@ -15,6 +15,15 @@ class UInstancedStaticMeshComponent;
  * in OnConstruction (editor) and in BeginPlay (cooked game). Placeholder until the scenario is chosen.
  * One instanced component per shape, so hundreds of houses and trees stay cheap.
  */
+/** Footprint of something a figure cannot walk through (house walls, tree trunk, rock, pond). */
+struct FWorldObstacle
+{
+	FVector2D C;       // centre (cm)
+	FVector2D Half;    // half size along its own X / Y (round: Half.X = radius)
+	float Yaw = 0.f;
+	bool bRound = false;
+};
+
 UCLASS()
 class WORLDGAME_API AWorldDiorama : public AActor
 {
@@ -60,9 +69,27 @@ public:
 	TArray<float> RoadsAlongX;   // roads running along X, at these Y
 	TArray<float> RoadsAlongY;   // roads running along Y, at these X
 	float RoadWidth = 700.f;
+	/** filled by Build: footprints for walking around things */
+	TArray<FWorldObstacle> Obstacles;
+
+	/**
+	 * Walking route for a figure of this radius from From to To around houses, trees, rocks and ponds
+	 * (grid of NavCell cm + A*, then straightened). Out = corner points ending at To (or the nearest free
+	 * place to it). False when there is no way.
+	 */
+	bool FindPath(const FVector2D& From, const FVector2D& To, float Radius, TArray<FVector2D>& Out);
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float NavCell = 50.f;
 
 private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ClayMat;
 	void Put(UInstancedStaticMeshComponent* C, const FVector& Pos, const FQuat& Rot, const FVector& ScaleM);
 	void House(const FVector2D& P, float Yaw, float W, float D, float Wh, float RoofPitchDeg);
+	// walk grid: 1 = blocked; built on the first FindPath for that radius
+	TArray<uint8> Nav;
+	int32 NavN = 0;
+	float NavRadius = -1.f;
+	void BuildNav(float Radius);
+	int32 NavIndex(const FVector2D& P) const;
+	FVector2D NavPoint(int32 I) const;
+	bool NavLine(const FVector2D& A, const FVector2D& B) const;
 };

@@ -60,20 +60,18 @@ void AWorldPlayerController::SetupInputComponent()
 	Bind(EKeys::MiddleMouseButton, IE_Pressed, [this]()
 	{
 		if (AWorldCameraPawn* C = Cam()) bGrab = C->GroundAt(Mouse(), ViewSize(), GrabPoint);
+		if (bGrab) bFollow = false;   // free look around; the camera comes back when the player moves
 	});
 	Bind(EKeys::MiddleMouseButton, IE_Released, [this]() { bGrab = false; });
-	Bind(EKeys::Home, IE_Pressed, [this]() { Select(EWorldMode::Free); if (AWorldCameraPawn* C = Cam()) C->ResetView(); });
+	Bind(EKeys::Home, IE_Pressed, [this]() { if (AWorldCameraPawn* C = Cam()) { C->ResetView(); C->DistGoal = Mode == EWorldMode::Car ? 3800.f : 2200.f; } bFollow = true; });
 	Bind(EKeys::T, IE_Pressed, [this]() { if (AWorldCameraPawn* C = Cam()) C->bMiniature = !C->bMiniature; });
 	Bind(EKeys::H, IE_Pressed, [this]() { bHelp = !bHelp; });
 	Bind(EKeys::LeftMouseButton, IE_Pressed, [this]() { Click(); });
-	Bind(EKeys::Tab, IE_Pressed, [this]()
-	{
-		Select(Mode == EWorldMode::Free ? EWorldMode::Car : Mode == EWorldMode::Car ? EWorldMode::Person : EWorldMode::Free);
-	});
+	Bind(EKeys::SpaceBar, IE_Pressed, [this]() { ToggleCar(); });
+	Bind(EKeys::BackSpace, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ResetUpright(); });
 	Bind(EKeys::V, IE_Pressed, [this]() { bChase = !bChase; });
 	Bind(EKeys::Escape, IE_Pressed, [this]()
 	{
-		if (Mode != EWorldMode::Free) { Select(EWorldMode::Free); return; }
 #if !WITH_EDITOR
 		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
 #endif
@@ -86,14 +84,51 @@ void AWorldPlayerController::FindToys()
 	if (!Person.IsValid()) { TActorIterator<AWorldPerson> It(GetWorld()); if (It) Person = *It; }
 }
 
+bool AWorldPlayerController::NearCar() const
+{
+	if (!Car.IsValid() || !Person.IsValid()) return false;
+	return FVector::Dist2D(Car->GetActorLocation(), Person->GetActorLocation()) < EnterRange;
+}
+
+void AWorldPlayerController::ToggleCar()
+{
+	FindToys();
+	if (!Car.IsValid() || !Person.IsValid()) return;
+	if (Mode == EWorldMode::Car)
+	{
+		// get out on the driver's side (left), else the right, else in front / behind
+		const FTransform T = Car->GetActorTransform();
+		const FVector Tries[4] = { FVector(20, -210, 0), FVector(20, 210, 0), FVector(330, 0, 0), FVector(-330, 0, 0) };
+		FVector Out = T.TransformPosition(Tries[0]);
+		for (const FVector& L : Tries)
+		{
+			const FVector P = T.TransformPosition(L);
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(WorldExit), false, Car.Get());
+			Q.AddIgnoredActor(Person.Get());
+			if (!GetWorld()->OverlapAnyTestByChannel(FVector(P.X, P.Y, Car->GetActorLocation().Z + 10.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(36.f, 70.f), Q)) { Out = P; break; }
+		}
+		Car->SetInput(0, 0, false);
+		Person->SetInCar(false);
+		Person->PlaceAt(FVector2D(Out), Car->Yaw);
+		Select(EWorldMode::Person);
+	}
+	else if (NearCar())
+	{
+		Person->SetInCar(true);
+		Select(EWorldMode::Car);
+	}
+	bEnterOnArrive = false;
+}
+
 void AWorldPlayerController::Select(EWorldMode M)
 {
 	FindToys();
-	if (M == EWorldMode::Car && !Car.IsValid()) M = EWorldMode::Free;
+	if (M == EWorldMode::Car && !Car.IsValid()) M = EWorldMode::Person;
 	if (M == EWorldMode::Person && !Person.IsValid()) M = EWorldMode::Free;
 	Mode = M;
-	if (Car.IsValid()) Car->SetSelected(M == EWorldMode::Car);
-	if (Person.IsValid()) Person->SetSelected(M == EWorldMode::Person);
+	bFollow = true;
+	if (Car.IsValid()) Car->SetSelected(false);
+	if (Person.IsValid()) Person->SetSelected(false);
 	// come closer when selecting from far away
 	if (AWorldCameraPawn* C = Cam())
 	{
@@ -114,16 +149,18 @@ void AWorldPlayerController::Click()
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(WorldClick), false, C);
 	const bool bHit = GetWorld()->LineTraceSingleByChannel(H, O, O + D * 200000.f, ECC_Visibility, Q);
 	AActor* A = bHit ? H.GetActor() : nullptr;
-	if (A && A == Car.Get()) { Select(EWorldMode::Car); return; }
-	if (A && A == Person.Get()) { Select(EWorldMode::Person); return; }
-	// the figure is small: a click within 30 px of it on screen picks it too
-	if (Person.IsValid())
+	if (Mode != EWorldMode::Person || !Person.IsValid() || !bHit) return;
+	// on foot: click the car = walk to it and get in; click anywhere else = walk there around the houses
+	if (A && A == Car.Get())
 	{
-		FVector2D S;
-		if (ProjectWorldLocationToScreen(Person->GetActorLocation(), S) && FVector2D::Distance(S, M) < 30.f) { Select(EWorldMode::Person); return; }
+		if (NearCar()) { ToggleCar(); return; }
+		const FVector L = Car->GetActorTransform().TransformPosition(FVector(20, -210, 0));
+		bEnterOnArrive = Person->WalkTo(FVector(L.X, L.Y, H.ImpactPoint.Z));
+		return;
 	}
-	if (Mode == EWorldMode::Person && Person.IsValid() && bHit) { Person->WalkTo(H.ImpactPoint); return; }
-	if (Mode == EWorldMode::Car) Select(EWorldMode::Free);
+	bEnterOnArrive = false;
+	Person->WalkTo(H.ImpactPoint);
+	bFollow = true;
 }
 
 void AWorldPlayerController::Wheel(float Dir)
@@ -156,13 +193,18 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_mode="), S))
 			{
 				const float KeepDist = C->DistGoal;
-				Select(S == TEXT("car") ? EWorldMode::Car : S == TEXT("person") ? EWorldMode::Person : EWorldMode::Free);
+				if (S == TEXT("car") && Person.IsValid()) { Person->SetInCar(true); Select(EWorldMode::Car); }
 				C->DistGoal = KeepDist;
 			}
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_drive="), S, false))
 			{
 				TArray<FString> P; S.ParseIntoArray(P, TEXT(","));
 				if (P.Num() >= 2) { bTestDrive = true; TestThrottle = FCString::Atof(*P[0]); TestSteer = FCString::Atof(*P[1]); }
+			}
+			if (FParse::Value(FCommandLine::Get(), TEXT("-world_walkto="), S, false) && Person.IsValid())
+			{
+				TArray<FString> P; S.ParseIntoArray(P, TEXT(","));
+				if (P.Num() >= 2) UE_LOG(LogTemp, Log, TEXT("WORLDTEST walkto %s ok %d"), *S, Person->WalkTo(FVector(FCString::Atof(*P[0]) * 100.f, FCString::Atof(*P[1]) * 100.f, 0.f)) ? 1 : 0);
 			}
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_walk="), S, false) && Person.IsValid())
 			{
@@ -191,11 +233,13 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			if (T > NextLog)
 			{
 				NextLog += 1.0;
-				if (Car.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f car at %.1f %.1f m yaw %.0f speed %.1f km/h"), T, Car->GetActorLocation().X / 100.f, Car->GetActorLocation().Y / 100.f, Car->Yaw, Car->GetSpeedKmh());
-				if (Person.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f figure at %.1f %.1f m walking %d leg %.0f"), T, Person->GetActorLocation().X / 100.f, Person->GetActorLocation().Y / 100.f, Person->IsWalking() ? 1 : 0, Person->LegL->GetRelativeRotation().Pitch);
+				if (Car.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f car at %.1f %.1f %.2f m yaw %.0f speed %.1f km/h wheels %d up %.2f"), T, Car->GetActorLocation().X / 100.f, Car->GetActorLocation().Y / 100.f, Car->GetActorLocation().Z / 100.f, Car->Yaw, Car->GetSpeedKmh(), Car->WheelsOnGround(), Car->GetActorUpVector().Z);
+				if (Person.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f figure at %.1f %.1f m walking %d route %d incar %d"), T, Person->GetActorLocation().X / 100.f, Person->GetActorLocation().Y / 100.f, Person->IsWalking() ? 1 : 0, Person->RouteLeft(), Person->IsInCar() ? 1 : 0);
 			}
-			if (!bShot && T > 6.0) { bShot = true; FScreenshotRequest::RequestScreenshot(ShotPath, false, false); }
-			if (T > 9.0) { ShotPath.Empty(); UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
+			static float ShotAt = -1.f;
+			if (ShotAt < 0.f) { ShotAt = 6.f; FParse::Value(FCommandLine::Get(), TEXT("-world_shottime="), ShotAt); }
+			if (!bShot && T > ShotAt) { bShot = true; FScreenshotRequest::RequestScreenshot(ShotPath, false, false); }
+			if (T > ShotAt + 3.0) { ShotPath.Empty(); UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
 		}
 	}
 
@@ -208,15 +252,24 @@ void AWorldPlayerController::PlayerTick(float Dt)
 
 	const FVector2D M = Mouse(), V = ViewSize();
 	FindToys();
+	if (Mode == EWorldMode::Free && Person.IsValid() && !bStarted)
+	{
+		// the game starts on foot, camera near the figure
+		bStarted = true;
+		Select(EWorldMode::Person);
+		if (!FCString::Strifind(FCommandLine::Get(), TEXT("-world_shot=")) && !FCString::Strifind(FCommandLine::Get(), TEXT("-world_view="))) C->DistGoal = 2600.f;
+	}
 	if (Mode == EWorldMode::Car && !Car.IsValid()) Mode = EWorldMode::Free;
 	if (Mode == EWorldMode::Person && !Person.IsValid()) Mode = EWorldMode::Free;
+	if (bEnterOnArrive && Mode == EWorldMode::Person && NearCar() && Person.IsValid() && !Person->IsWalking()) ToggleCar();
 	if (Mode == EWorldMode::Car)
 	{
 		// WASD drives; the camera keeps the car in the middle (and turns behind it in chase mode)
 		Car->SetInput(bTestDrive ? TestThrottle : Pan.Y, bTestDrive ? TestSteer : Pan.X, Fast > 1.f);
 		Pan = FVector2D::ZeroVector;
-		C->FocusGoal = Car->GetActorLocation();
-		if (bChase && FMath::Abs(Car->Speed) > 150.f && !bOrbit)
+		if (FMath::Abs(Car->Speed) > 60.f) bFollow = true;
+		if (bFollow) C->FocusGoal = Car->GetActorLocation();
+		if (bChase && bFollow && FMath::Abs(Car->Speed) > 150.f && !bOrbit)
 		{
 			C->YawGoal += FMath::FindDeltaAngleDegrees(C->YawGoal, Car->Yaw) * FMath::Min(1.f, 1.6f * Dt);
 		}
@@ -232,8 +285,10 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			Dir = FVector2D(W3.X, W3.Y);
 		}
 		Person->SetDirectInput(Dir, Fast > 1.f);
+		if (!Dir.IsZero()) bEnterOnArrive = false;
 		Pan = FVector2D::ZeroVector;
-		C->FocusGoal = Person->GetActorLocation();
+		if (Person->IsWalking()) bFollow = true;
+		if (bFollow) C->FocusGoal = Person->GetActorLocation();
 	}
 	if (bEdgePan && V.X > 0 && !bOrbit && !bGrab && Mode == EWorldMode::Free)
 	{

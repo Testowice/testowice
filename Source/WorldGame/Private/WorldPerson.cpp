@@ -1,5 +1,7 @@
 #include "WorldPerson.h"
 #include "WorldToyKit.h"
+#include "WorldDiorama.h"
+#include "EngineUtils.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -19,12 +21,13 @@ AWorldPerson::AWorldPerson()
 	Capsule = CreateDefaultSubobject<UCapsuleComponent>(TEXT("Capsule"));
 	RootComponent = Capsule;
 	Capsule->SetCapsuleSize(34.f, 70.f);
-	Capsule->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Capsule->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);   // the physics car bumps into it
 	Capsule->SetCollisionObjectType(ECC_Pawn);
 	Capsule->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 	Capsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	Capsule->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);  // the car
 	Capsule->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);   // mouse picks the figure
 
 	Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
@@ -84,21 +87,43 @@ void AWorldPerson::PlaceAt(const FVector2D& XY, float InYaw)
 	SetActorLocationAndRotation(FVector(XY.X, XY.Y, Ground + CapZ), FRotator(0, Yaw, 0));
 }
 
-void AWorldPerson::WalkTo(const FVector& InTarget)
+bool AWorldPerson::Plan(const FVector2D& To)
 {
-	Target = InTarget;
-	bHasTarget = true;
+	Route.Reset();
+	TActorIterator<AWorldDiorama> It(GetWorld());
+	if (!It) { Route.Add(To); return true; }   // no diorama: straight line
+	return It->FindPath(FVector2D(GetActorLocation()), To, Capsule->GetScaledCapsuleRadius() + 6.f, Route);
+}
+
+bool AWorldPerson::WalkTo(const FVector& InTarget)
+{
 	DirectIn = FVector2D::ZeroVector;
 	Stuck = 0.f;
-	Marker->SetWorldLocation(InTarget + FVector(0, 0, 3.f));
+	bRepathed = false;
+	if (!Plan(FVector2D(InTarget))) { bHasTarget = false; Marker->SetVisibility(false); return false; }
+	Target = FVector(Route.Last(), InTarget.Z);
+	bHasTarget = true;
+	Marker->SetWorldLocation(FVector(Route.Last(), WorldToy::GroundZ(GetWorld(), Route.Last(), InTarget.Z + 200.f, InTarget.Z, this) + 3.f));
 	Marker->SetVisibility(true);
+	return true;
+}
+
+void AWorldPerson::SetInCar(bool bIn)
+{
+	bInCar = bIn;
+	SetActorHiddenInGame(bIn);
+	SetActorEnableCollision(!bIn);
+	SetActorTickEnabled(!bIn);
+	bHasTarget = false; Route.Reset(); DirectIn = FVector2D::ZeroVector;
+	Marker->SetVisibility(false);
+	Amp = 0.f;
 }
 
 void AWorldPerson::SetDirectInput(const FVector2D& Dir, bool bInRun)
 {
 	bRun = bInRun;
 	DirectIn = Dir.GetSafeNormal();
-	if (!DirectIn.IsNearlyZero() && bHasTarget) { bHasTarget = false; Marker->SetVisibility(false); }
+	if (!DirectIn.IsNearlyZero() && bHasTarget) { bHasTarget = false; Route.Reset(); Marker->SetVisibility(false); }
 }
 
 void AWorldPerson::Tick(float Dt)
@@ -110,8 +135,10 @@ void AWorldPerson::Tick(float Dt)
 	FVector2D Want = DirectIn;
 	if (bHasTarget)
 	{
-		const FVector2D To = FVector2D(Target) - FVector2D(GetActorLocation());
-		if (To.Size() < 25.f) { bHasTarget = false; Marker->SetVisibility(false); Want = FVector2D::ZeroVector; }
+		// next corner of the route; a corner counts as reached a bit earlier than the end (smoother turns)
+		while (Route.Num() > 1 && FVector2D::Distance(Route[0], FVector2D(GetActorLocation())) < 45.f) Route.RemoveAt(0);
+		const FVector2D To = (Route.Num() > 0 ? Route[0] : FVector2D(Target)) - FVector2D(GetActorLocation());
+		if (Route.Num() <= 1 && To.Size() < 25.f) { bHasTarget = false; Route.Reset(); Marker->SetVisibility(false); Want = FVector2D::ZeroVector; }
 		else Want = To.GetSafeNormal();
 	}
 	const bool bMove = !Want.IsNearlyZero();
@@ -131,7 +158,13 @@ void AWorldPerson::Tick(float Dt)
 		if (bHasTarget)
 		{
 			Stuck = Moved < Spd * Dt * 0.2f ? Stuck + Dt : 0.f;
-			if (Stuck > 0.7f) { bHasTarget = false; Marker->SetVisibility(false); }
+			if (Stuck > 0.7f)
+			{
+				// blocked (the car parked in the way, a corner clipped): one new route, then give up
+				Stuck = 0.f;
+				if (bRepathed || !Plan(FVector2D(Target))) { bHasTarget = false; Route.Reset(); Marker->SetVisibility(false); }
+				bRepathed = true;
+			}
 		}
 	}
 

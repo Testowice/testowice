@@ -17,11 +17,10 @@ enum class EWorldMode : uint8 { Free, Car, Person };
  *   RMB drag       orbit                     MMB drag  grab and move the land
  *   wheel          zoom toward the cursor    Home  reset view
  *   T  miniature blur on/off   H  help on/off   Esc  quit (packaged game)
- * v2 toys:
- *   LMB on the car / figure  select it (camera follows)     Tab  next: free camera > car > figure
- *   car:    WASD / arrows drive (Shift faster), V chase camera on/off, LMB on the ground = back to free camera
- *   figure: LMB on the ground = walk there, WASD walk (Shift run)
- *   Esc  back to free camera (then quits in the packaged game)
+ * v2.1 (author): the player is the figure; WASD walks it (Shift run) or drives the car (Shift faster),
+ *   Space gets in (near the car) / out, LMB on the ground walks there around houses, LMB on the car walks to it and gets in,
+ *   the mouse is the camera (RMB orbit, wheel zoom, MMB drag look around: the camera returns when the player moves),
+ *   V chase camera, Backspace puts the car back on its wheels, Home resets the view.
  */
 UCLASS()
 class WORLDGAME_API AWorldPlayerController : public APlayerController
@@ -48,6 +47,10 @@ public:
 	AWorldCar* GetCar() const { return Car.Get(); }
 	AWorldPerson* GetPerson() const { return Person.Get(); }
 	void Select(EWorldMode M);
+	void ToggleCar();
+	bool NearCar() const;
+	/** how close (cm, centre to centre) the figure must be to get in */
+	UPROPERTY(EditAnywhere, Category = "World|Toys") float EnterRange = 450.f;
 
 private:
 	AWorldCameraPawn* Cam() const;
@@ -56,6 +59,7 @@ private:
 	void Wheel(float Dir);
 	void Click();
 	void FindToys();
+	bool bFollow = true, bEnterOnArrive = false, bStarted = false;
 	TWeakObjectPtr<AWorldCar> Car;
 	TWeakObjectPtr<AWorldPerson> Person;
 

@@ -4,6 +4,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/Material.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Algo/Reverse.h"
 
 namespace
 {
@@ -32,7 +33,7 @@ AWorldDiorama::AWorldDiorama()
 		UInstancedStaticMeshComponent* C = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
 		C->SetupAttachment(RootComponent);
 		C->SetStaticMesh(M);
-		C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);   // camera ground traces hit land, roofs, crowns
+		C->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);   // camera ground traces + the physics car (v2.1)
 		C->SetCollisionObjectType(ECC_WorldStatic);             // toys probe the ground and sweep against world-static only
 		C->SetCollisionResponseToAllChannels(ECR_Block);
 		return C;
@@ -69,6 +70,7 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 	const FVector X = Q.GetAxisX(), Y = Q.GetAxisY();
 	const FVector C(P.X, P.Y, 0);
 	Put(Cubes, C + FVector(0, 0, Wh * 0.5f), Q, FVector(W, D, Wh) / 100.f);
+	Obstacles.Add({ P, FVector2D(W * 0.5f, D * 0.5f), Yaw, false });
 
 	// gable: the unit prism scaled to the house (any pitch, v2). Without the prism mesh: the v1.1 square bar
 	// turned 45 deg (only a 45 deg pitch works that way: a non-square bar turned 45 deg is a skewed rhombus).
@@ -100,6 +102,8 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 void AWorldDiorama::Build()
 {
 	for (UInstancedStaticMeshComponent* C : { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get(), Prisms.Get() }) if (C) C->ClearInstances();
+	Obstacles.Reset();
+	Nav.Reset(); NavRadius = -1.f;
 	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh) return;
 
 	ClayMat = UMaterialInstanceDynamic::Create(ToyMaterial ? ToyMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface), this);
@@ -145,6 +149,7 @@ void AWorldDiorama::Build()
 		const float Sq = R.FRandRange(0.65f, 1.0f);
 		Put(Cylinders, FVector(P.X, P.Y, 4), I, FVector((Rad + 70) / 50.f, (Rad + 70) / 50.f * Sq, 0.08f));
 		Put(Cylinders, FVector(P.X, P.Y, -4), I, FVector(Rad / 50.f, Rad / 50.f * Sq, 0.2f));
+		Obstacles.Add({ P, FVector2D(Rad + 70, (Rad + 70) * Sq), 0.f, false });   // pond: oval, kept as its box
 		Used.Add({ P, Rad + 150 });
 		++i;
 	}
@@ -183,6 +188,7 @@ void AWorldDiorama::Build()
 		const float Sz = R.FRandRange(0.8f, 1.6f);
 		if (OnRoad(P, 150 * Sz) || !Free(Used, P, 150 * Sz)) continue;
 		Put(Cylinders, FVector(P.X, P.Y, 100 * Sz), I, FVector(0.3f, 0.3f, 2.0f) * Sz);
+		Obstacles.Add({ P, FVector2D(15.f * Sz, 0.f), 0.f, true });
 		if (R.FRand() < 0.6f)
 			Put(Spheres, FVector(P.X, P.Y, 330 * Sz), I, FVector(3.0f, 3.0f, 3.2f) * Sz);
 		else
@@ -198,7 +204,156 @@ void AWorldDiorama::Build()
 		const float Sz = R.FRandRange(0.6f, 2.2f);
 		if (OnRoad(P, 80 * Sz) || !Free(Used, P, 80 * Sz)) continue;
 		Put(Spheres, FVector(P.X, P.Y, 15 * Sz), FRotator(0, R.FRandRange(0, 360), 0).Quaternion(), FVector(1.6f, 1.2f, 0.8f) * Sz);
+		Obstacles.Add({ P, FVector2D(80.f * Sz, 0.f), 0.f, true });
 		Used.Add({ P, 80 * Sz });
 		++i;
 	}
+}
+
+// ---------------------------------------------------------------- walking routes (v2.1)
+
+int32 AWorldDiorama::NavIndex(const FVector2D& P) const
+{
+	const FVector2D L = P - FVector2D(GetActorLocation());
+	const int32 X = FMath::FloorToInt((L.X + Size * 0.5f) / NavCell), Y = FMath::FloorToInt((L.Y + Size * 0.5f) / NavCell);
+	return (X < 0 || Y < 0 || X >= NavN || Y >= NavN) ? INDEX_NONE : Y * NavN + X;
+}
+
+FVector2D AWorldDiorama::NavPoint(int32 I) const
+{
+	return FVector2D(GetActorLocation()) + FVector2D((I % NavN + 0.5f) * NavCell - Size * 0.5f, (I / NavN + 0.5f) * NavCell - Size * 0.5f);
+}
+
+void AWorldDiorama::BuildNav(float Radius)
+{
+	NavN = FMath::Max(1, FMath::CeilToInt(Size / NavCell));
+	Nav.Init(0, NavN * NavN);
+	NavRadius = Radius;
+	const FVector2D Org = FVector2D(GetActorLocation());
+	// the slab's edge
+	const int32 Edge = FMath::CeilToInt((Radius + 60.f) / NavCell);
+	for (int32 y = 0; y < NavN; ++y)
+		for (int32 x = 0; x < NavN; ++x)
+			if (x < Edge || y < Edge || x >= NavN - Edge || y >= NavN - Edge) Nav[y * NavN + x] = 1;
+	// footprints, grown by the walker's radius
+	for (const FWorldObstacle& O : Obstacles)
+	{
+		const float Reach = (O.bRound ? O.Half.X : O.Half.Size()) + Radius;
+		auto Cell = [&](float V, float O0) { return FMath::Clamp(FMath::FloorToInt((V - O0 + Size * 0.5f) / NavCell), 0, NavN - 1); };
+		const int32 xs = Cell(O.C.X - Reach, Org.X), x1 = Cell(O.C.X + Reach, Org.X);
+		const int32 y0 = Cell(O.C.Y - Reach, Org.Y), y1 = Cell(O.C.Y + Reach, Org.Y);
+		const float Cs = FMath::Cos(FMath::DegreesToRadians(O.Yaw)), Sn = FMath::Sin(FMath::DegreesToRadians(O.Yaw));
+		for (int32 y = y0; y <= y1; ++y)
+			for (int32 x = xs; x <= x1; ++x)
+			{
+				const FVector2D D = NavPoint(y * NavN + x) - O.C;
+				bool bIn;
+				if (O.bRound) bIn = D.Size() < O.Half.X + Radius;
+				else
+				{
+					const float Lx = D.X * Cs + D.Y * Sn, Ly = -D.X * Sn + D.Y * Cs;   // into the footprint's own axes
+					bIn = FMath::Abs(Lx) < O.Half.X + Radius && FMath::Abs(Ly) < O.Half.Y + Radius;
+				}
+				if (bIn) Nav[y * NavN + x] = 1;
+			}
+	}
+}
+
+bool AWorldDiorama::NavLine(const FVector2D& A, const FVector2D& B) const
+{
+	// straight walk possible? sample every third of a cell
+	const float L = FVector2D::Distance(A, B);
+	const int32 Steps = FMath::Max(1, FMath::CeilToInt(L / (NavCell * 0.33f)));
+	for (int32 i = 0; i <= Steps; ++i)
+	{
+		const int32 I = NavIndex(FMath::Lerp(A, B, float(i) / Steps));
+		if (I == INDEX_NONE || Nav[I]) return false;
+	}
+	return true;
+}
+
+bool AWorldDiorama::FindPath(const FVector2D& From, const FVector2D& To, float Radius, TArray<FVector2D>& Out)
+{
+	Out.Reset();
+	if (Nav.Num() == 0 || !FMath::IsNearlyEqual(NavRadius, Radius)) BuildNav(Radius);
+	int32 S = NavIndex(From), Goal = NavIndex(To);
+	if (S == INDEX_NONE || Goal == INDEX_NONE) return false;
+
+	// a start or goal inside something: use the nearest free cell (rings outward)
+	auto NearestFree = [this](int32 I) -> int32
+	{
+		if (!Nav[I]) return I;
+		const int32 X = I % NavN, Y = I / NavN;
+		for (int32 R = 1; R < 40; ++R)
+		{
+			int32 Best = INDEX_NONE; float BestD = TNumericLimits<float>::Max();
+			for (int32 dy = -R; dy <= R; ++dy)
+				for (int32 dx = -R; dx <= R; ++dx)
+				{
+					if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != R) continue;
+					const int32 x = X + dx, y = Y + dy;
+					if (x < 0 || y < 0 || x >= NavN || y >= NavN || Nav[y * NavN + x]) continue;
+					const float D = float(dx * dx + dy * dy);
+					if (D < BestD) { BestD = D; Best = y * NavN + x; }
+				}
+			if (Best != INDEX_NONE) return Best;
+		}
+		return INDEX_NONE;
+	};
+	const bool bGoalFree = !Nav[Goal];
+	S = NearestFree(S); Goal = NearestFree(Goal);
+	if (S == INDEX_NONE || Goal == INDEX_NONE) return false;
+	const FVector2D End = bGoalFree ? To : NavPoint(Goal);
+	if (NavLine(From, End) || S == Goal) { Out.Add(End); return true; }
+
+	// A* on 8 neighbours, no corner cutting, octile distance
+	const int32 Num = NavN * NavN;
+	TArray<float> Gc; Gc.Init(TNumericLimits<float>::Max(), Num);
+	TArray<int32> Parent; Parent.Init(INDEX_NONE, Num);
+	TArray<uint8> Closed; Closed.Init(0, Num);
+	struct FNode { int32 I; float F; };
+	TArray<FNode> Open;
+	auto Less = [](const FNode& A, const FNode& B) { return A.F < B.F; };
+	const int32 GX = Goal % NavN, GY = Goal / NavN;
+	auto Hc = [&](int32 I) { const float dx = FMath::Abs(I % NavN - GX), dy = FMath::Abs(I / NavN - GY); return (dx + dy) + (UE_SQRT_2 - 2.f) * FMath::Min(dx, dy); };
+	Gc[S] = 0.f;
+	Open.HeapPush({ S, Hc(S) }, Less);
+	static const int32 DX[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, DY[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+	int32 Expanded = 0;
+	bool bFound = false;
+	while (Open.Num() > 0 && Expanded < 250000)
+	{
+		FNode N; Open.HeapPop(N, Less);
+		if (Closed[N.I]) continue;
+		Closed[N.I] = 1; ++Expanded;
+		if (N.I == Goal) { bFound = true; break; }
+		const int32 X = N.I % NavN, Y = N.I / NavN;
+		for (int32 k = 0; k < 8; ++k)
+		{
+			const int32 x = X + DX[k], y = Y + DY[k];
+			if (x < 0 || y < 0 || x >= NavN || y >= NavN) continue;
+			const int32 J = y * NavN + x;
+			if (Nav[J] || Closed[J]) continue;
+			if (k >= 4 && (Nav[Y * NavN + x] || Nav[y * NavN + X])) continue;   // no squeezing past a corner
+			const float Ng = Gc[N.I] + (k >= 4 ? UE_SQRT_2 : 1.f);
+			if (Ng < Gc[J]) { Gc[J] = Ng; Parent[J] = N.I; Open.HeapPush({ J, Ng + Hc(J) }, Less); }
+		}
+	}
+	if (!bFound) return false;
+
+	TArray<FVector2D> Cells;
+	for (int32 I = Goal; I != INDEX_NONE; I = Parent[I]) Cells.Add(NavPoint(I));
+	Algo::Reverse(Cells);
+	Cells[0] = From;
+	Cells.Last() = End;
+	// straighten: from each corner go to the furthest point still in a straight line
+	int32 A = 0;
+	while (A < Cells.Num() - 1)
+	{
+		int32 B = Cells.Num() - 1;
+		while (B > A + 1 && !NavLine(Cells[A], Cells[B])) --B;
+		Out.Add(Cells[B]);
+		A = B;
+	}
+	return true;
 }

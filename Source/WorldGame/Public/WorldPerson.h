@@ -12,7 +12,8 @@ class UMaterialInstanceDynamic;
 
 /**
  * Toy figure in white clay (peg-doll body, separate legs and arms from tools/v2_toys_blender.py).
- * Walks to a clicked point (straight line, slides along walls, gives up when stuck) or by WASD direction;
+ * Walks to a clicked point along a route around houses, trees, rocks and ponds (AWorldDiorama::FindPath, v2.1;
+ * slides along walls, finds a new route once when stuck) or by WASD direction;
  * the walk cycle is procedural: legs and arms swing with the distance walked, the body bobs.
  * The actor location is the centre of the capsule (CapZ above the ground); the visual body sits below it.
  */
@@ -26,7 +27,13 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void BeginPlay() override;
 
-	void WalkTo(const FVector& Target);
+	/** Walks there around obstacles; false when there is no way (then it stays). */
+	bool WalkTo(const FVector& Target);
+	/** In the car: hidden, no collision, no ticking. Out: shown again where PlaceAt puts it. */
+	void SetInCar(bool bIn);
+	bool IsInCar() const { return bInCar; }
+	/** route corners still to walk (for the HUD / tests) */
+	int32 RouteLeft() const { return Route.Num(); }
 	/** WASD walking: world direction (zero = stop); cancels a clicked target. */
 	void SetDirectInput(const FVector2D& Dir, bool bRun);
 	void SetSelected(bool b);
@@ -58,7 +65,9 @@ public:
 private:
 	static constexpr float CapZ = 100.f;   // capsule centre above the ground (capsule bottom 30 cm up: kerbs pass under)
 	FVector Target = FVector::ZeroVector;
-	bool bHasTarget = false, bRun = false;
+	TArray<FVector2D> Route;
+	bool bHasTarget = false, bRun = false, bInCar = false, bRepathed = false;
+	bool Plan(const FVector2D& To);
 	FVector2D DirectIn = FVector2D::ZeroVector;
 	float Yaw = 0.f, Phase = 0.f, Amp = 0.f, Ground = 0.f, Stuck = 0.f;
 	bool bGroundInit = false;
