@@ -18,7 +18,7 @@ enum class EWorldMode : uint8 { Free, Car, Person };
  *   wheel          zoom toward the cursor    Home  reset view
  *   T  miniature blur on/off   H  help on/off   Esc  quit (packaged game)
  * v2.1 (author): the player is the figure; WASD walks it (Shift run) or drives the car (Shift faster),
- *   Space gets in (near the car) / out, LMB on the ground walks there around houses, LMB on the car walks to it and gets in,
+ *   Tab gets in (standing at the driver's door, the car's left side) / out (v2.4, was Space), LMB on the ground walks there around houses, LMB on the car walks to it and gets in,
  *   the mouse is the camera (RMB orbit, wheel zoom, MMB drag look around: the camera returns when the player moves),
  *   V chase camera, Backspace puts the car back on its wheels, Home resets the view.
  */
@@ -49,8 +49,8 @@ public:
 	void Select(EWorldMode M);
 	void ToggleCar();
 	bool NearCar() const;
-	/** how close (cm, centre to centre) the figure must be to get in */
-	UPROPERTY(EditAnywhere, Category = "World|Toys") float EnterRange = 450.f;
+	/** how far out from the car's centre line (cm) on the driver's (left) side the figure can get in */
+	UPROPERTY(EditAnywhere, Category = "World|Toys") float EnterRange = 330.f;
 
 private:
 	AWorldCameraPawn* Cam() const;

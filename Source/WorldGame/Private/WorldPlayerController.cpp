@@ -67,7 +67,7 @@ void AWorldPlayerController::SetupInputComponent()
 	Bind(EKeys::T, IE_Pressed, [this]() { if (AWorldCameraPawn* C = Cam()) C->bMiniature = !C->bMiniature; });
 	Bind(EKeys::H, IE_Pressed, [this]() { bHelp = !bHelp; });
 	Bind(EKeys::LeftMouseButton, IE_Pressed, [this]() { Click(); });
-	Bind(EKeys::SpaceBar, IE_Pressed, [this]() { ToggleCar(); });
+	Bind(EKeys::Tab, IE_Pressed, [this]() { ToggleCar(); });   // v2.4: Tab in / out (was Space)
 	Bind(EKeys::BackSpace, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ResetUpright(); });
 	Bind(EKeys::V, IE_Pressed, [this]() { bChase = !bChase; });
 	Bind(EKeys::Escape, IE_Pressed, [this]()
@@ -86,8 +86,10 @@ void AWorldPlayerController::FindToys()
 
 bool AWorldPlayerController::NearCar() const
 {
-	if (!Car.IsValid() || !Person.IsValid()) return false;
-	return FVector::Dist2D(Car->GetActorLocation(), Person->GetActorLocation()) < EnterRange;
+	// v2.4 (author): only beside the driver's door, the car's left side
+	if (!Car.IsValid() || !Person.IsValid() || Person->IsInCar()) return false;
+	const FVector L = Car->GetActorTransform().InverseTransformPosition(Person->GetActorLocation());
+	return L.X > -170.f && L.X < 190.f && L.Y < -60.f && L.Y > -EnterRange && FMath::Abs(L.Z) < 250.f;
 }
 
 void AWorldPlayerController::ToggleCar()

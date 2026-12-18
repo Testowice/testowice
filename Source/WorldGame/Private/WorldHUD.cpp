@@ -2,6 +2,7 @@
 #include "WorldCameraPawn.h"
 #include "WorldPlayerController.h"
 #include "WorldCar.h"
+#include "WorldPerson.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -10,24 +11,41 @@ void AWorldHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	const AWorldPlayerController* PC = Cast<AWorldPlayerController>(GetOwningPlayerController());
-	if (!PC || !PC->bHelp || !Canvas) return;
+	if (!PC || !Canvas) return;
+	// v2.4: prompt over the figure when it stands at the driver's door (shown even with the help hidden)
+	if (PC->Mode == EWorldMode::Person && PC->NearCar() && PC->GetPerson())
+	{
+		FVector2D At;
+		if (PC->ProjectWorldLocationToScreen(PC->GetPerson()->GetActorLocation() + FVector(0, 0, 150.f), At))
+		{
+			UFont* MF = GEngine->GetMediumFont();
+			const FString T = TEXT("Tab - wsiadz");
+			float W = 0, H = 0;
+			Canvas->StrLen(MF, T, W, H);
+			Canvas->SetDrawColor(FColor(30, 30, 30, 200));
+			Canvas->DrawText(MF, T, At.X - W * 0.5f + 1.f, At.Y - H + 1.f);
+			Canvas->SetDrawColor(FColor::White);
+			Canvas->DrawText(MF, T, At.X - W * 0.5f, At.Y - H);
+		}
+	}
+	if (!PC->bHelp) return;
 	const AWorldCameraPawn* C = Cast<AWorldCameraPawn>(PC->GetPawn());
 	UFont* F = GEngine->GetSmallFont();
 	const TCHAR* CarL[] = {
-		TEXT("WORLD  v2.1  IN THE CAR  (H hides this)"),
+		TEXT("WORLD  v2.4  IN THE CAR  (H hides this)"),
 		TEXT("W / S  gas, brake, reverse     A / D  steer     Shift  faster"),
-		TEXT("Space  get out     Backspace  back on the wheels     V  chase camera"),
+		TEXT("Tab  get out     Backspace  back on the wheels     V  chase camera"),
 		TEXT("RMB drag  orbit     wheel  zoom     MMB drag  look around     Home  reset view"),
 	};
 	const TCHAR* PersonL[] = {
-		TEXT("WORLD  v2.1  ON FOOT  (H hides this)"),
+		TEXT("WORLD  v2.4  ON FOOT  (H hides this)"),
 		TEXT("WASD  walk     Shift  run     LMB on the ground  walk there (around houses)"),
-		TEXT("Space  get in the car (when close)     LMB on the car  walk to it and get in"),
+		TEXT("Tab  get in (at the driver's door, left side)     LMB on the car  walk to it and get in"),
 		TEXT("RMB drag  orbit     wheel  zoom     MMB drag  look around     Home  reset view"),
 		TEXT("T  miniature blur     Esc  quit"),
 	};
 	const TCHAR* Free[] = {
-		TEXT("WORLD  v2.1  (H hides this)"),
+		TEXT("WORLD  v2.4  (H hides this)"),
 		TEXT("WASD / arrows  pan     Q / E  turn     R / F  tilt     RMB drag  orbit     wheel  zoom"),
 	};
 	TArray<const TCHAR*> Lines;
