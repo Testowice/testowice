@@ -21,6 +21,8 @@ class WORLDGAME_API AWorldDiorama : public AActor
 public:
 	AWorldDiorama();
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+	void Build();
 
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Seed = 7;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float Size = 12000.f;      // cm, square side
@@ -33,6 +35,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Earth = FLinearColor(0.42f, 0.27f, 0.16f);
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Road = FLinearColor(0.50f, 0.50f, 0.53f);
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Water = FLinearColor(0.16f, 0.46f, 0.80f);
+
+	// hard references (set in the constructor) so the cook packs them: the built parts are transient and reference nothing
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> CubeMesh;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> CylinderMesh;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> ConeMesh;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> SphereMesh;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UMaterialInterface> ToyMaterial;
 
 private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> Mats;

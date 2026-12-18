@@ -3,20 +3,11 @@
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
-	UStaticMesh* LoadMesh(const TCHAR* Name)
-	{
-		return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name));
-	}
-	UMaterialInterface* ToyBase()
-	{
-		// own matte toy material (tools/make_content.py); engine shape material if it is missing
-		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/World/Materials/M_WorldToy.M_WorldToy"))) return M;
-		return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	}
 	struct FSpot { FVector2D P; float R; };
 	bool Free(const TArray<FSpot>& Used, const FVector2D& P, float R)
 	{
@@ -29,13 +20,20 @@ AWorldDiorama::AWorldDiorama()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cu(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cy(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Co(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sp(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	// own matte toy material (tools/make_content.py)
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Toy(TEXT("/Game/World/Materials/M_WorldToy.M_WorldToy"));
+	CubeMesh = Cu.Object; CylinderMesh = Cy.Object; ConeMesh = Co.Object; SphereMesh = Sp.Object; ToyMaterial = Toy.Object;
 }
 
 UMaterialInstanceDynamic* AWorldDiorama::Mat(const FLinearColor& C)
 {
 	const int32 I = MatColors.IndexOfByKey(C);
 	if (I != INDEX_NONE) return Mats[I];
-	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ToyBase(), this);
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ToyMaterial ? ToyMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface), this);
 	M->SetVectorParameterValue(TEXT("Color"), C);
 	Mats.Add(M);
 	MatColors.Add(C);
@@ -61,12 +59,21 @@ UStaticMeshComponent* AWorldDiorama::Add(UStaticMesh* Mesh, const FVector& Pos, 
 void AWorldDiorama::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	Build();
+}
+
+void AWorldDiorama::BeginPlay()
+{
+	Super::BeginPlay();
+	// a cooked game does not run construction for actors loaded with the map, and the parts are transient: build them here
+	if (Mats.Num() == 0) Build();
+}
+
+void AWorldDiorama::Build()
+{
 	Mats.Reset();
 	MatColors.Reset();
-	UStaticMesh* Cube = LoadMesh(TEXT("Cube"));
-	UStaticMesh* Cyl = LoadMesh(TEXT("Cylinder"));
-	UStaticMesh* Cone = LoadMesh(TEXT("Cone"));
-	UStaticMesh* Sphere = LoadMesh(TEXT("Sphere"));
+	UStaticMesh* Cube = CubeMesh; UStaticMesh* Cyl = CylinderMesh; UStaticMesh* Cone = ConeMesh; UStaticMesh* Sphere = SphereMesh;
 	if (!Cube || !Cyl || !Cone || !Sphere) return;
 
 	FRandomStream R(Seed);
