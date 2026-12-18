@@ -82,7 +82,7 @@ public:
 
 private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ClayMat;
-	void Put(UInstancedStaticMeshComponent* C, const FVector& Pos, const FQuat& Rot, const FVector& ScaleM);
+	void Put(UInstancedStaticMeshComponent* C, const FVector& Pos, const FQuat& Rot, const FVector& ScaleM, const FLinearColor& Tone = FLinearColor::White);
 	void House(const FVector2D& P, float Yaw, float W, float D, float Wh, float RoofPitchDeg);
 	// walk grid: 1 = blocked; built on the first FindPath for that radius
 	TArray<uint8> Nav;

@@ -256,7 +256,9 @@ void AWorldPlayerController::PlayerTick(float Dt)
 	{
 		// the game starts on foot, camera near the figure
 		bStarted = true;
+		const float KeepDist = C->DistGoal;
 		Select(EWorldMode::Person);
+		if (FCString::Strifind(FCommandLine::Get(), TEXT("-world_view="))) C->DistGoal = KeepDist;   // test views keep their distance
 		if (!FCString::Strifind(FCommandLine::Get(), TEXT("-world_shot=")) && !FCString::Strifind(FCommandLine::Get(), TEXT("-world_view="))) C->DistGoal = 2600.f;
 	}
 	if (Mode == EWorldMode::Car && !Car.IsValid()) Mode = EWorldMode::Free;

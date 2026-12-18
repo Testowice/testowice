@@ -58,9 +58,29 @@ void AWorldDiorama::BeginPlay()
 	Build();
 }
 
-void AWorldDiorama::Put(UInstancedStaticMeshComponent* C, const FVector& Pos, const FQuat& Rot, const FVector& ScaleM)
+namespace Tone
 {
-	C->AddInstance(FTransform(Rot, Pos, ScaleM), false);
+	// v2.3 (author "dodaj troche odcienia, nic nie widac"): soft greys and light tints on the white clay, multiplied with
+	// the clay colour in M_WorldToy (per-instance custom data 0..2), so ground, roads, walls, roofs and trees read apart
+	const FLinearColor Ground(0.86f, 0.86f, 0.84f);
+	const FLinearColor Plinth(0.55f, 0.53f, 0.50f);
+	const FLinearColor Road(0.62f, 0.62f, 0.63f);
+	const FLinearColor Wall(1.15f, 1.15f, 1.14f);
+	const FLinearColor Roof(0.70f, 0.58f, 0.52f);
+	const FLinearColor Chimney(0.62f, 0.56f, 0.52f);
+	const FLinearColor Door(0.42f, 0.40f, 0.38f);
+	const FLinearColor Rim(0.66f, 0.66f, 0.64f);
+	const FLinearColor Water(0.56f, 0.70f, 0.86f);
+	const FLinearColor Trunk(0.62f, 0.54f, 0.46f);
+	const FLinearColor Crown(0.74f, 0.88f, 0.70f);
+	const FLinearColor Pine(0.66f, 0.80f, 0.66f);
+	const FLinearColor Rock(0.70f, 0.70f, 0.68f);
+}
+
+void AWorldDiorama::Put(UInstancedStaticMeshComponent* C, const FVector& Pos, const FQuat& Rot, const FVector& ScaleM, const FLinearColor& T)
+{
+	const int32 I = C->AddInstance(FTransform(Rot, Pos, ScaleM), false);
+	if (C->NumCustomDataFloats >= 3) C->SetCustomData(I, { T.R, T.G, T.B }, false);
 }
 
 void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float Wh, float Pitch)
@@ -69,7 +89,7 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 	const FQuat Q = FRotator(0, Yaw, 0).Quaternion();
 	const FVector X = Q.GetAxisX(), Y = Q.GetAxisY();
 	const FVector C(P.X, P.Y, 0);
-	Put(Cubes, C + FVector(0, 0, Wh * 0.5f), Q, FVector(W, D, Wh) / 100.f);
+	Put(Cubes, C + FVector(0, 0, Wh * 0.5f), Q, FVector(W, D, Wh) / 100.f, Tone::Wall);
 	Obstacles.Add({ P, FVector2D(W * 0.5f, D * 0.5f), Yaw, false });
 
 	// gable: the unit prism scaled to the house (any pitch, v2). Without the prism mesh: the v1.1 square bar
@@ -78,9 +98,9 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 	if (!PrismMesh || !Prisms) Pitch = 45.f;
 	const float RidgeH = Half * FMath::Tan(FMath::DegreesToRadians(Pitch));
 	if (PrismMesh && Prisms)
-		Put(Prisms, C + FVector(0, 0, Wh), Q, FVector(W / 100.f, D / 100.f, RidgeH / 100.f));
+		Put(Prisms, C + FVector(0, 0, Wh), Q, FVector(W / 100.f, D / 100.f, RidgeH / 100.f), Tone::Wall);
 	else
-		Put(Cubes, C + FVector(0, 0, Wh), Q * FRotator(0, 0, 45).Quaternion(), FVector(W / 100.f, Half * UE_SQRT_2 / 100.f, Half * UE_SQRT_2 / 100.f));
+		Put(Cubes, C + FVector(0, 0, Wh), Q * FRotator(0, 0, 45).Quaternion(), FVector(W / 100.f, Half * UE_SQRT_2 / 100.f, Half * UE_SQRT_2 / 100.f), Tone::Wall);
 	// two roof slabs with overhang, lying on the gable faces
 	const float Over = 45.f, T = 14.f;
 	const float Slope = FMath::Sqrt(Half * Half + RidgeH * RidgeH);
@@ -92,16 +112,16 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 		const FVector Normal = (s * Y * RidgeH + FVector::UpVector * Half).GetSafeNormal();
 		const FQuat Tilt = FRotationMatrix::MakeFromXY(X, UpSlope).ToQuat();
 		const FVector Mid = C + Y * (s * Half * 0.5f) + FVector(0, 0, Wh + RidgeH * 0.5f);
-		Put(Cubes, Mid + Normal * (T * 0.5f) - UpSlope * (Over * 0.5f), Tilt, FVector((W + 2 * Over) / 100.f, (Slope + Over) / 100.f, T / 100.f));
+		Put(Cubes, Mid + Normal * (T * 0.5f) - UpSlope * (Over * 0.5f), Tilt, FVector((W + 2 * Over) / 100.f, (Slope + Over) / 100.f, T / 100.f), Tone::Roof);
 	}
 	// chimney, door
-	Put(Cubes, C + X * (W * 0.28f) + Y * (Half * 0.35f) + FVector(0, 0, Wh + RidgeH * 0.75f), Q, FVector(0.6f, 0.6f, RidgeH / 100.f * 0.9f + 0.6f));
-	Put(Cubes, C - Y * (Half + 6) + FVector(0, 0, 110), Q, FVector(1.1f, 0.12f, 2.2f));
+	Put(Cubes, C + X * (W * 0.28f) + Y * (Half * 0.35f) + FVector(0, 0, Wh + RidgeH * 0.75f), Q, FVector(0.6f, 0.6f, RidgeH / 100.f * 0.9f + 0.6f), Tone::Chimney);
+	Put(Cubes, C - Y * (Half + 6) + FVector(0, 0, 110), Q, FVector(1.1f, 0.12f, 2.2f), Tone::Door);
 }
 
 void AWorldDiorama::Build()
 {
-	for (UInstancedStaticMeshComponent* C : { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get(), Prisms.Get() }) if (C) C->ClearInstances();
+	for (UInstancedStaticMeshComponent* C : { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get(), Prisms.Get() }) if (C) { C->ClearInstances(); C->SetNumCustomDataFloats(3); }
 	Obstacles.Reset();
 	Nav.Reset(); NavRadius = -1.f;
 	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh) return;
@@ -118,8 +138,8 @@ void AWorldDiorama::Build()
 	const FQuat I = FQuat::Identity;
 
 	// slab, with a thin plinth step near the bottom
-	Put(Cubes, FVector(0, 0, -Thickness * 0.5f), I, FVector(S, S, Thickness / 100.f));
-	Put(Cubes, FVector(0, 0, -Thickness + 60), I, FVector(S + 1.2f, S + 1.2f, 1.2f));
+	Put(Cubes, FVector(0, 0, -Thickness * 0.5f), I, FVector(S, S, Thickness / 100.f), Tone::Ground);
+	Put(Cubes, FVector(0, 0, -Thickness + 60), I, FVector(S + 1.2f, S + 1.2f, 1.2f), Tone::Plinth);
 
 	// road grid: raised slabs (relief reads well in clay), slightly off a regular spacing
 	const float RoadW = RoadWidth;
@@ -130,8 +150,8 @@ void AWorldDiorama::Build()
 		RoadsY.Add(V + R.FRandRange(-600, 600));
 	}
 	RoadsAlongX = RoadsX; RoadsAlongY = RoadsY;
-	for (float Y : RoadsX) Put(Cubes, FVector(0, Y, 4), I, FVector(S - 4.f, RoadW / 100.f, 0.16f));
-	for (float X : RoadsY) Put(Cubes, FVector(X, 0, 5), I, FVector(RoadW / 100.f, S - 4.f, 0.18f));
+	for (float Y : RoadsX) Put(Cubes, FVector(0, Y, 4), I, FVector(S - 4.f, RoadW / 100.f, 0.16f), Tone::Road);
+	for (float X : RoadsY) Put(Cubes, FVector(X, 0, 5), I, FVector(RoadW / 100.f, S - 4.f, 0.18f), Tone::Road);
 	auto OnRoad = [&](const FVector2D& P, float Rad)
 	{
 		for (float Y : RoadsX) if (FMath::Abs(P.Y - Y) < RoadW * 0.5f + Rad) return true;
@@ -147,8 +167,8 @@ void AWorldDiorama::Build()
 		const FVector2D P(R.FRandRange(-H, H), R.FRandRange(-H, H));
 		if (OnRoad(P, Rad + 200) || !Free(Used, P, Rad + 200)) continue;
 		const float Sq = R.FRandRange(0.65f, 1.0f);
-		Put(Cylinders, FVector(P.X, P.Y, 4), I, FVector((Rad + 70) / 50.f, (Rad + 70) / 50.f * Sq, 0.08f));
-		Put(Cylinders, FVector(P.X, P.Y, -4), I, FVector(Rad / 50.f, Rad / 50.f * Sq, 0.2f));
+		Put(Cylinders, FVector(P.X, P.Y, 4), I, FVector((Rad + 70) / 50.f, (Rad + 70) / 50.f * Sq, 0.08f), Tone::Rim);
+		Put(Cylinders, FVector(P.X, P.Y, -4), I, FVector(Rad / 50.f, Rad / 50.f * Sq, 0.2f), Tone::Water);
 		Obstacles.Add({ P, FVector2D(Rad + 70, (Rad + 70) * Sq), 0.f, false });   // pond: oval, kept as its box
 		Used.Add({ P, Rad + 150 });
 		++i;
@@ -187,12 +207,12 @@ void AWorldDiorama::Build()
 		if (i > 0 && R.FRand() < 0.6f) { FVector2D Q = Used.Last().P; P = Q + FVector2D(R.FRandRange(-700, 700), R.FRandRange(-700, 700)); }
 		const float Sz = R.FRandRange(0.8f, 1.6f);
 		if (OnRoad(P, 150 * Sz) || !Free(Used, P, 150 * Sz)) continue;
-		Put(Cylinders, FVector(P.X, P.Y, 100 * Sz), I, FVector(0.3f, 0.3f, 2.0f) * Sz);
+		Put(Cylinders, FVector(P.X, P.Y, 100 * Sz), I, FVector(0.3f, 0.3f, 2.0f) * Sz, Tone::Trunk);
 		Obstacles.Add({ P, FVector2D(15.f * Sz, 0.f), 0.f, true });
 		if (R.FRand() < 0.6f)
-			Put(Spheres, FVector(P.X, P.Y, 330 * Sz), I, FVector(3.0f, 3.0f, 3.2f) * Sz);
+			Put(Spheres, FVector(P.X, P.Y, 330 * Sz), I, FVector(3.0f, 3.0f, 3.2f) * Sz, Tone::Crown);
 		else
-			Put(Cones, FVector(P.X, P.Y, 380 * Sz), I, FVector(2.6f, 2.6f, 4.4f) * Sz);
+			Put(Cones, FVector(P.X, P.Y, 380 * Sz), I, FVector(2.6f, 2.6f, 4.4f) * Sz, Tone::Pine);
 		Used.Add({ P, 150 * Sz });
 		++i;
 	}
@@ -203,7 +223,7 @@ void AWorldDiorama::Build()
 		const FVector2D P(R.FRandRange(-H, H), R.FRandRange(-H, H));
 		const float Sz = R.FRandRange(0.6f, 2.2f);
 		if (OnRoad(P, 80 * Sz) || !Free(Used, P, 80 * Sz)) continue;
-		Put(Spheres, FVector(P.X, P.Y, 15 * Sz), FRotator(0, R.FRandRange(0, 360), 0).Quaternion(), FVector(1.6f, 1.2f, 0.8f) * Sz);
+		Put(Spheres, FVector(P.X, P.Y, 15 * Sz), FRotator(0, R.FRandRange(0, 360), 0).Quaternion(), FVector(1.6f, 1.2f, 0.8f) * Sz, Tone::Rock);
 		Obstacles.Add({ P, FVector2D(80.f * Sz, 0.f), 0.f, true });
 		Used.Add({ P, 80 * Sz });
 		++i;
