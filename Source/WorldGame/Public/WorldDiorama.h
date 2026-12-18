@@ -34,6 +34,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Trees = 450;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Rocks = 40;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Ponds = 3;
+	/** roof pitch is random per house in this range (deg); needs the prism mesh, else every roof is 45 */
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float RoofPitchMin = 25.f;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float RoofPitchMax = 55.f;
 
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Clay = FLinearColor(0.80f, 0.78f, 0.75f);
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float ClayRoughness = 0.85f;
@@ -44,11 +47,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> ConeMesh;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UMaterialInterface> ToyMaterial;
+	/** unit gable prism (tools/v2_toys_blender.py): scaled to any width / depth / ridge height */
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> PrismMesh;
 
 	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Cubes;
 	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Cylinders;
 	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Cones;
 	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Spheres;
+	UPROPERTY(VisibleAnywhere, Category = "World|Diorama") TObjectPtr<UInstancedStaticMeshComponent> Prisms;
+
+	// filled by Build: where the roads are (the game puts the car and the figure on them)
+	TArray<float> RoadsAlongX;   // roads running along X, at these Y
+	TArray<float> RoadsAlongY;   // roads running along Y, at these X
+	float RoadWidth = 700.f;
 
 private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ClayMat;

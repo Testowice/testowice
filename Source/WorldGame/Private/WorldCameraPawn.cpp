@@ -36,7 +36,7 @@ float AWorldCameraPawn::GroundZ(const FVector& P) const
 {
 	FHitResult H;
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(WorldCamGround), false, this);
-	if (GetWorld() && GetWorld()->LineTraceSingleByChannel(H, P + FVector(0, 0, 50000), P - FVector(0, 0, 50000), ECC_Visibility, Q))
+	if (GetWorld() && GetWorld()->LineTraceSingleByObjectType(H, P + FVector(0, 0, 50000), P - FVector(0, 0, 50000), FCollisionObjectQueryParams(ECC_WorldStatic), Q))
 		return H.ImpactPoint.Z;
 	return 0.f;
 }

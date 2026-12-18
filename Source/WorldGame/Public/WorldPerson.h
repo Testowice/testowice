@@ -1,0 +1,67 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "WorldPerson.generated.h"
+
+class UCapsuleComponent;
+class UStaticMesh;
+class UStaticMeshComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+
+/**
+ * Toy figure in white clay (peg-doll body, separate legs and arms from tools/v2_toys_blender.py).
+ * Walks to a clicked point (straight line, slides along walls, gives up when stuck) or by WASD direction;
+ * the walk cycle is procedural: legs and arms swing with the distance walked, the body bobs.
+ * The actor location is the centre of the capsule (CapZ above the ground); the visual body sits below it.
+ */
+UCLASS()
+class WORLDGAME_API AWorldPerson : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AWorldPerson();
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void BeginPlay() override;
+
+	void WalkTo(const FVector& Target);
+	/** WASD walking: world direction (zero = stop); cancels a clicked target. */
+	void SetDirectInput(const FVector2D& Dir, bool bRun);
+	void SetSelected(bool b);
+	void PlaceAt(const FVector2D& XY, float Yaw);
+	bool IsWalking() const { return bHasTarget || !DirectIn.IsNearlyZero(); }
+
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UCapsuleComponent> Capsule;
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<USceneComponent> Body;
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UStaticMeshComponent> BodyMesh;
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UStaticMeshComponent> LegL;
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UStaticMeshComponent> LegR;
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UStaticMeshComponent> ArmL;
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UStaticMeshComponent> ArmR;
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UStaticMeshComponent> Ring;
+	/** flat disc that marks where the figure is going */
+	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UStaticMeshComponent> Marker;
+
+	UPROPERTY(EditAnywhere, Category = "World|Person") TObjectPtr<UStaticMesh> BodyAsset;
+	UPROPERTY(EditAnywhere, Category = "World|Person") TObjectPtr<UStaticMesh> LegAsset;
+	UPROPERTY(EditAnywhere, Category = "World|Person") TObjectPtr<UStaticMesh> ArmAsset;
+	UPROPERTY(EditAnywhere, Category = "World|Person") TObjectPtr<UStaticMesh> DiscAsset;
+	UPROPERTY(EditAnywhere, Category = "World|Person") TObjectPtr<UMaterialInterface> ToyMaterial;
+
+	UPROPERTY(EditAnywhere, Category = "World|Person") float WalkSpeed = 280.f;   // cm/s
+	UPROPERTY(EditAnywhere, Category = "World|Person") float RunSpeed = 650.f;
+	UPROPERTY(EditAnywhere, Category = "World|Person") float Stride = 140.f;      // cm per full leg cycle
+	UPROPERTY(EditAnywhere, Category = "World|Person") float BoundsHalf = 14850.f;
+
+private:
+	static constexpr float CapZ = 100.f;   // capsule centre above the ground (capsule bottom 30 cm up: kerbs pass under)
+	FVector Target = FVector::ZeroVector;
+	bool bHasTarget = false, bRun = false;
+	FVector2D DirectIn = FVector2D::ZeroVector;
+	float Yaw = 0.f, Phase = 0.f, Amp = 0.f, Ground = 0.f, Stuck = 0.f;
+	bool bGroundInit = false;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Clay;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Dark;
+};

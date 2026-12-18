@@ -24,7 +24,8 @@ AWorldDiorama::AWorldDiorama()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Co(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sp(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Toy(TEXT("/Game/World/Materials/M_WorldToy.M_WorldToy"));
-	CubeMesh = Cu.Object; CylinderMesh = Cy.Object; ConeMesh = Co.Object; SphereMesh = Sp.Object; ToyMaterial = Toy.Object;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Pr(TEXT("/Game/World/Toys/SM_ToyRoofPrism.SM_ToyRoofPrism"));
+	CubeMesh = Cu.Object; CylinderMesh = Cy.Object; ConeMesh = Co.Object; SphereMesh = Sp.Object; ToyMaterial = Toy.Object; PrismMesh = Pr.Object;
 
 	auto Make = [this](const TCHAR* Name, UStaticMesh* M)
 	{
@@ -32,6 +33,7 @@ AWorldDiorama::AWorldDiorama()
 		C->SetupAttachment(RootComponent);
 		C->SetStaticMesh(M);
 		C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);   // camera ground traces hit land, roofs, crowns
+		C->SetCollisionObjectType(ECC_WorldStatic);             // toys probe the ground and sweep against world-static only
 		C->SetCollisionResponseToAllChannels(ECR_Block);
 		return C;
 	};
@@ -39,6 +41,7 @@ AWorldDiorama::AWorldDiorama()
 	Cylinders = Make(TEXT("Cylinders"), CylinderMesh);
 	Cones = Make(TEXT("Cones"), ConeMesh);
 	Spheres = Make(TEXT("Spheres"), SphereMesh);
+	Prisms = Make(TEXT("Prisms"), PrismMesh);
 }
 
 void AWorldDiorama::OnConstruction(const FTransform& Transform)
@@ -67,15 +70,15 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 	const FVector C(P.X, P.Y, 0);
 	Put(Cubes, C + FVector(0, 0, Wh * 0.5f), Q, FVector(W, D, Wh) / 100.f);
 
-	// gable: a square bar turned 45 deg about the ridge, exactly as long as the walls and as wide as the house,
-	// so its lower half sits inside the walls and only the triangle above them shows (no part sticks out).
-	// Only a 45 deg pitch works: a non-square bar turned 45 deg is a skewed rhombus (scale is applied before rotation).
+	// gable: the unit prism scaled to the house (any pitch, v2). Without the prism mesh: the v1.1 square bar
+	// turned 45 deg (only a 45 deg pitch works that way: a non-square bar turned 45 deg is a skewed rhombus).
 	const float Half = D * 0.5f;
-	const float Side = Half * UE_SQRT_2;
-	const FQuat Bar = Q * FRotator(0, 0, 45).Quaternion();
-	const float RidgeH = Half;   // 45 deg
-	Pitch = 45.f;
-	Put(Cubes, C + FVector(0, 0, Wh), Bar, FVector(W / 100.f, Side / 100.f, Side / 100.f));
+	if (!PrismMesh || !Prisms) Pitch = 45.f;
+	const float RidgeH = Half * FMath::Tan(FMath::DegreesToRadians(Pitch));
+	if (PrismMesh && Prisms)
+		Put(Prisms, C + FVector(0, 0, Wh), Q, FVector(W / 100.f, D / 100.f, RidgeH / 100.f));
+	else
+		Put(Cubes, C + FVector(0, 0, Wh), Q * FRotator(0, 0, 45).Quaternion(), FVector(W / 100.f, Half * UE_SQRT_2 / 100.f, Half * UE_SQRT_2 / 100.f));
 	// two roof slabs with overhang, lying on the gable faces
 	const float Over = 45.f, T = 14.f;
 	const float Slope = FMath::Sqrt(Half * Half + RidgeH * RidgeH);
@@ -96,13 +99,14 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 
 void AWorldDiorama::Build()
 {
-	for (UInstancedStaticMeshComponent* C : { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get() }) if (C) C->ClearInstances();
+	for (UInstancedStaticMeshComponent* C : { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get(), Prisms.Get() }) if (C) C->ClearInstances();
 	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh) return;
 
 	ClayMat = UMaterialInstanceDynamic::Create(ToyMaterial ? ToyMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface), this);
 	ClayMat->SetVectorParameterValue(TEXT("Color"), Clay);
 	ClayMat->SetScalarParameterValue(TEXT("Roughness"), ClayRoughness);
 	for (UInstancedStaticMeshComponent* C : { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get() }) C->SetMaterial(0, ClayMat);
+	if (Prisms) { if (PrismMesh && Prisms->GetStaticMesh() != PrismMesh) Prisms->SetStaticMesh(PrismMesh); Prisms->SetMaterial(0, ClayMat); }
 
 	FRandomStream R(Seed);
 	const float H = Size * 0.5f;
@@ -114,13 +118,14 @@ void AWorldDiorama::Build()
 	Put(Cubes, FVector(0, 0, -Thickness + 60), I, FVector(S + 1.2f, S + 1.2f, 1.2f));
 
 	// road grid: raised slabs (relief reads well in clay), slightly off a regular spacing
-	const float RoadW = 700.f;
+	const float RoadW = RoadWidth;
 	TArray<float> RoadsX, RoadsY;   // RoadsX: roads running along X at these Y; RoadsY: along Y at these X
 	for (float V = -H + RoadSpacing * 0.6f; V < H - RoadSpacing * 0.4f; V += RoadSpacing)
 	{
 		RoadsX.Add(V + R.FRandRange(-600, 600));
 		RoadsY.Add(V + R.FRandRange(-600, 600));
 	}
+	RoadsAlongX = RoadsX; RoadsAlongY = RoadsY;
 	for (float Y : RoadsX) Put(Cubes, FVector(0, Y, 4), I, FVector(S - 4.f, RoadW / 100.f, 0.16f));
 	for (float X : RoadsY) Put(Cubes, FVector(X, 0, 5), I, FVector(RoadW / 100.f, S - 4.f, 0.18f));
 	auto OnRoad = [&](const FVector2D& P, float Rad)
@@ -165,7 +170,7 @@ void AWorldDiorama::Build()
 		// local -Y faces the road: yaw so that -Y points from the house to the road
 		const float Yaw = bAlongX ? (Side > 0 ? 0.f : 180.f) : (Side > 0 ? -90.f : 90.f);
 		if (i < 3) UE_LOG(LogTemp, Log, TEXT("WORLDHOUSE %d at %.0f %.0f m yaw %.0f"), i, P.X / 100.f, P.Y / 100.f, Yaw);
-		House(P, Yaw, W, D, Wh, 45.f);
+		House(P, Yaw, W, D, Wh, R.FRandRange(RoofPitchMin, RoofPitchMax));
 		Used.Add({ P, Rad });
 		++i;
 	}
