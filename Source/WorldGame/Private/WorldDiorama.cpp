@@ -90,7 +90,7 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 	const FVector X = Q.GetAxisX(), Y = Q.GetAxisY();
 	const FVector C(P.X, P.Y, 0);
 	Put(Cubes, C + FVector(0, 0, Wh * 0.5f), Q, FVector(W, D, Wh) / 100.f, Tone::Wall);
-	Obstacles.Add({ P, FVector2D(W * 0.5f, D * 0.5f), Yaw, false });
+	Obstacles.Add({ P, FVector2D(W * 0.5f, D * 0.5f), Yaw, false, 0 });
 
 	// gable: the unit prism scaled to the house (any pitch, v2). Without the prism mesh: the v1.1 square bar
 	// turned 45 deg (only a 45 deg pitch works that way: a non-square bar turned 45 deg is a skewed rhombus).
@@ -169,7 +169,7 @@ void AWorldDiorama::Build()
 		const float Sq = R.FRandRange(0.65f, 1.0f);
 		Put(Cylinders, FVector(P.X, P.Y, 4), I, FVector((Rad + 70) / 50.f, (Rad + 70) / 50.f * Sq, 0.08f), Tone::Rim);
 		Put(Cylinders, FVector(P.X, P.Y, -4), I, FVector(Rad / 50.f, Rad / 50.f * Sq, 0.2f), Tone::Water);
-		Obstacles.Add({ P, FVector2D(Rad + 70, (Rad + 70) * Sq), 0.f, false });   // pond: oval, kept as its box
+		Obstacles.Add({ P, FVector2D(Rad + 70, (Rad + 70) * Sq), 0.f, false, 3 });   // pond: oval, kept as its box
 		Used.Add({ P, Rad + 150 });
 		++i;
 	}
@@ -208,7 +208,7 @@ void AWorldDiorama::Build()
 		const float Sz = R.FRandRange(0.8f, 1.6f);
 		if (OnRoad(P, 150 * Sz) || !Free(Used, P, 150 * Sz)) continue;
 		Put(Cylinders, FVector(P.X, P.Y, 100 * Sz), I, FVector(0.3f, 0.3f, 2.0f) * Sz, Tone::Trunk);
-		Obstacles.Add({ P, FVector2D(15.f * Sz, 0.f), 0.f, true });
+		Obstacles.Add({ P, FVector2D(15.f * Sz, 0.f), 0.f, true, 1 });
 		if (R.FRand() < 0.6f)
 			Put(Spheres, FVector(P.X, P.Y, 330 * Sz), I, FVector(3.0f, 3.0f, 3.2f) * Sz, Tone::Crown);
 		else
@@ -224,7 +224,7 @@ void AWorldDiorama::Build()
 		const float Sz = R.FRandRange(0.6f, 2.2f);
 		if (OnRoad(P, 80 * Sz) || !Free(Used, P, 80 * Sz)) continue;
 		Put(Spheres, FVector(P.X, P.Y, 15 * Sz), FRotator(0, R.FRandRange(0, 360), 0).Quaternion(), FVector(1.6f, 1.2f, 0.8f) * Sz, Tone::Rock);
-		Obstacles.Add({ P, FVector2D(80.f * Sz, 0.f), 0.f, true });
+		Obstacles.Add({ P, FVector2D(80.f * Sz, 0.f), 0.f, true, 2 });
 		Used.Add({ P, 80 * Sz });
 		++i;
 	}

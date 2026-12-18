@@ -9,6 +9,9 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UAudioComponent;
+class UInstancedStaticMeshComponent;
+class UWorldEngineSound;
 
 /**
  * Toy car in white clay (model from tools/v2_toys_blender.py) on real rigid-body physics (v2.1):
@@ -38,12 +41,20 @@ public:
 	void ResetUpright();
 	float GetSpeedKmh() const { return Speed * 0.036f; }
 	int32 WheelsOnGround() const { return Grounded; }
+	/** v2.4: engine runs (sound) while someone sits in the car */
+	void SetEngine(bool bOn);
+	float GetRpm() const { return Rpm; }
+	int32 GetGear() const { return Gear; }
 
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UBoxComponent> Box;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<USceneComponent> Body;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> BodyMesh;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Ring;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UAudioComponent> EngineAudio;
+	/** dust puffs from the wheels: clay balls that grow, drift up and shrink away (world space) */
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UInstancedStaticMeshComponent> Dust;
+	UPROPERTY(EditAnywhere, Category = "World|Car") TObjectPtr<UStaticMesh> PuffAsset;
 
 	UPROPERTY(EditAnywhere, Category = "World|Car") TObjectPtr<UStaticMesh> BodyAsset;
 	UPROPERTY(EditAnywhere, Category = "World|Car") TObjectPtr<UStaticMesh> WheelAsset;
@@ -84,6 +95,18 @@ private:
 	float UpsideDownTime = 0.f;
 	FVector2D Home = FVector2D::ZeroVector;
 	float HomeYaw = 0.f;
+	UPROPERTY(Transient) TObjectPtr<UWorldEngineSound> EngineWave;
+	bool bEngine = false;
+	float Rpm = 900.f;
+	int32 Gear = 0;
+	FVector Contact[4];
+	float Slip[4] = { 0, 0, 0, 0 };
+	bool bContact[4] = { false, false, false, false };
+	struct FPuff { FVector P; FVector V; float Age; float Life; float Size; };
+	TArray<FPuff> Puffs;
+	float PuffDebt[4] = { 0, 0, 0, 0 };
+	void TickSound(float Dt);
+	void TickDust(float Dt);
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Clay;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Dark;
 	void Physics(float Dt);

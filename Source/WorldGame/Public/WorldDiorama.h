@@ -22,6 +22,7 @@ struct FWorldObstacle
 	FVector2D Half;    // half size along its own X / Y (round: Half.X = radius)
 	float Yaw = 0.f;
 	bool bRound = false;
+	uint8 Kind = 0;    // 0 house, 1 tree, 2 rock, 3 pond (minimap colours)
 };
 
 UCLASS()

@@ -6,6 +6,84 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "WorldDiorama.h"
+#include "EngineUtils.h"
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+
+namespace
+{
+	// a polygon clipped to an axis-aligned box (Sutherland-Hodgman), then fanned into triangles
+	void ClipPoly(TArray<FVector2D>& P, const FVector2D& Min, const FVector2D& Max)
+	{
+		for (int32 Edge = 0; Edge < 4 && P.Num() > 0; ++Edge)
+		{
+			auto Inside = [&](const FVector2D& V)
+			{
+				switch (Edge) { case 0: return V.X >= Min.X; case 1: return V.X <= Max.X; case 2: return V.Y >= Min.Y; default: return V.Y <= Max.Y; }
+			};
+			auto Cut = [&](const FVector2D& A, const FVector2D& B)
+			{
+				float T = 0.f;
+				switch (Edge)
+				{
+				case 0: T = (Min.X - A.X) / (B.X - A.X); break;
+				case 1: T = (Max.X - A.X) / (B.X - A.X); break;
+				case 2: T = (Min.Y - A.Y) / (B.Y - A.Y); break;
+				default: T = (Max.Y - A.Y) / (B.Y - A.Y); break;
+				}
+				return A + (B - A) * T;
+			};
+			TArray<FVector2D> Out;
+			for (int32 i = 0; i < P.Num(); ++i)
+			{
+				const FVector2D& A = P[i]; const FVector2D& B = P[(i + 1) % P.Num()];
+				const bool bA = Inside(A), bB = Inside(B);
+				if (bA) Out.Add(A);
+				if (bA != bB) Out.Add(Cut(A, B));
+			}
+			P = MoveTemp(Out);
+		}
+	}
+
+	struct FMapDraw
+	{
+		FVector2D Centre, Min, Max;   // screen
+		FVector2D Me;                 // world cm
+		float Scale = 1.f;            // px per cm
+		FVector2D Fwd, Right;         // camera directions on the ground
+		TArray<FCanvasUVTri> Tris;
+		FVector2D ToScreen(const FVector2D& W) const
+		{
+			const FVector2D D = W - Me;
+			return Centre + FVector2D(FVector2D::DotProduct(D, Right), -FVector2D::DotProduct(D, Fwd)) * Scale;
+		}
+		void Poly(TArray<FVector2D> P, const FLinearColor& C)
+		{
+			ClipPoly(P, Min, Max);
+			for (int32 i = 1; i + 1 < P.Num(); ++i)
+			{
+				FCanvasUVTri T;
+				T.V0_Pos = P[0]; T.V1_Pos = P[i]; T.V2_Pos = P[i + 1];
+				T.V0_Color = T.V1_Color = T.V2_Color = C;
+				Tris.Add(T);
+			}
+		}
+		/** world box: centre, half sizes along its own axes, yaw (deg) */
+		void Box(const FVector2D& C, const FVector2D& Half, float Yaw, const FLinearColor& Col)
+		{
+			const float Cs = FMath::Cos(FMath::DegreesToRadians(Yaw)), Sn = FMath::Sin(FMath::DegreesToRadians(Yaw));
+			const FVector2D X(Cs, Sn), Y(-Sn, Cs);
+			Poly({ ToScreen(C - X * Half.X - Y * Half.Y), ToScreen(C + X * Half.X - Y * Half.Y), ToScreen(C + X * Half.X + Y * Half.Y), ToScreen(C - X * Half.X + Y * Half.Y) }, Col);
+		}
+		void Disc(const FVector2D& C, float R, const FLinearColor& Col, int32 N = 8)
+		{
+			TArray<FVector2D> P;
+			for (int32 i = 0; i < N; ++i) P.Add(ToScreen(C + FVector2D(FMath::Cos(2 * PI * i / N), FMath::Sin(2 * PI * i / N)) * R));
+			Poly(P, Col);
+		}
+	};
+}
 
 void AWorldHUD::DrawHUD()
 {
@@ -28,13 +106,14 @@ void AWorldHUD::DrawHUD()
 			Canvas->DrawText(MF, T, At.X - W * 0.5f, At.Y - H);
 		}
 	}
+	if (PC->bMinimap) DrawMinimap(PC);
 	if (!PC->bHelp) return;
 	const AWorldCameraPawn* C = Cast<AWorldCameraPawn>(PC->GetPawn());
 	UFont* F = GEngine->GetSmallFont();
 	const TCHAR* CarL[] = {
 		TEXT("WORLD  v2.4  IN THE CAR  (H hides this)"),
 		TEXT("W / S  gas, brake, reverse     A / D  steer     Shift  faster"),
-		TEXT("Tab  get out     Backspace  back on the wheels     V  chase camera"),
+		TEXT("Tab  get out     Backspace  back on the wheels     V  chase camera     M  minimap"),
 		TEXT("RMB drag  orbit     wheel  zoom     MMB drag  look around     Home  reset view"),
 	};
 	const TCHAR* PersonL[] = {
@@ -42,7 +121,7 @@ void AWorldHUD::DrawHUD()
 		TEXT("WASD  walk     Shift  run     LMB on the ground  walk there (around houses)"),
 		TEXT("Tab  get in (at the driver's door, left side)     LMB on the car  walk to it and get in"),
 		TEXT("RMB drag  orbit     wheel  zoom     MMB drag  look around     Home  reset view"),
-		TEXT("T  miniature blur     Esc  quit"),
+		TEXT("T  miniature blur     M  minimap     Esc  quit"),
 	};
 	const TCHAR* Free[] = {
 		TEXT("WORLD  v2.4  (H hides this)"),
@@ -68,4 +147,79 @@ void AWorldHUD::DrawHUD()
 		Canvas->SetDrawColor(FColor(230, 230, 230));
 		Canvas->DrawText(F, S, 16.f, Y + 4.f);
 	}
+}
+
+void AWorldHUD::DrawMinimap(const AWorldPlayerController* PC)
+{
+	const AWorldCameraPawn* Cam = Cast<AWorldCameraPawn>(PC->GetPawn());
+	TActorIterator<AWorldDiorama> It(GetWorld());
+	if (!Cam || !It) return;
+	const AWorldDiorama* D = *It;
+
+	const float Px = FMath::Clamp(Canvas->ClipY * 0.3f, 200.f, 360.f);   // map size on screen
+	const float RangeCm = 6000.f;                                          // 60 m from the centre to the edge
+	FMapDraw M;
+	M.Min = FVector2D(Canvas->ClipX - Px - 16.f, Canvas->ClipY - Px - 16.f);
+	M.Max = M.Min + FVector2D(Px, Px);
+	M.Centre = (M.Min + M.Max) * 0.5f;
+	M.Scale = Px * 0.5f / RangeCm;
+	AActor* Me = PC->Mode == EWorldMode::Car && PC->GetCar() ? static_cast<AActor*>(PC->GetCar()) : static_cast<AActor*>(PC->GetPerson());
+	M.Me = Me ? FVector2D(Me->GetActorLocation()) : FVector2D(Cam->Focus);
+	const float Yaw = FMath::DegreesToRadians(Cam->Yaw);
+	M.Fwd = FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw));
+	M.Right = FVector2D(-FMath::Sin(Yaw), FMath::Cos(Yaw));
+
+	// frame and the table around the slab, then the slab
+	M.Poly({ M.Min - FVector2D(3, 3), FVector2D(M.Max.X + 3, M.Min.Y - 3), M.Max + FVector2D(3, 3), FVector2D(M.Min.X - 3, M.Max.Y + 3) }, FLinearColor(0.02f, 0.02f, 0.03f, 0.75f));
+	const FVector2D Org(D->GetActorLocation());
+	const float H = D->Size * 0.5f;
+	M.Box(Org, FVector2D(H, H), 0.f, FLinearColor(0.80f, 0.80f, 0.78f, 1.f));
+	// roads
+	const FLinearColor RoadC(0.55f, 0.55f, 0.56f, 1.f);
+	for (float Y : D->RoadsAlongX) M.Box(Org + FVector2D(0, Y), FVector2D(H - 200.f, D->RoadWidth * 0.5f), 0.f, RoadC);
+	for (float X : D->RoadsAlongY) M.Box(Org + FVector2D(X, 0), FVector2D(D->RoadWidth * 0.5f, H - 200.f), 0.f, RoadC);
+	// ponds, houses, trees, rocks (skipped when far outside the window)
+	const float Far = RangeCm * 1.5f + 2000.f;
+	for (const FWorldObstacle& O : D->Obstacles)
+	{
+		const FVector2D C = Org + O.C;
+		if (FVector2D::Distance(C, M.Me) > Far) continue;
+		switch (O.Kind)
+		{
+		case 0: M.Box(C, O.Half, O.Yaw, FLinearColor(0.60f, 0.46f, 0.40f, 1.f)); break;
+		case 1: M.Disc(C, O.Half.X * 9.f, FLinearColor(0.55f, 0.72f, 0.52f, 1.f), 6); break;
+		case 2: M.Disc(C, O.Half.X * 0.8f, FLinearColor(0.62f, 0.62f, 0.60f, 1.f), 6); break;
+		default: M.Box(C, O.Half * 0.95f, 0.f, FLinearColor(0.45f, 0.62f, 0.85f, 1.f)); break;
+		}
+	}
+	// the car (outline + nose) and the figure (arrow)
+	if (const AWorldCar* Car = PC->GetCar())
+	{
+		const FVector2D C(Car->GetActorLocation());
+		const float CarYaw = Car->GetActorRotation().Yaw;
+		M.Box(C, FVector2D(260.f, 140.f), CarYaw, FLinearColor(0.1f, 0.1f, 0.1f, 1.f));
+		M.Box(C, FVector2D(220.f, 100.f), CarYaw, FLinearColor(1.f, 1.f, 1.f, 1.f));
+		M.Box(C + FVector2D(FMath::Cos(FMath::DegreesToRadians(CarYaw)), FMath::Sin(FMath::DegreesToRadians(CarYaw))) * 170.f, FVector2D(50.f, 100.f), CarYaw, FLinearColor(0.85f, 0.25f, 0.2f, 1.f));
+	}
+	if (const AWorldPerson* P = PC->GetPerson())
+	{
+		if (!P->IsInCar())
+		{
+			const FVector2D C(P->GetActorLocation());
+			const float Py = FMath::DegreesToRadians(P->GetActorRotation().Yaw);
+			const FVector2D F(FMath::Cos(Py), FMath::Sin(Py)), R(-F.Y, F.X);
+			const float S = 6.f / M.Scale;   // ~6 px whatever the zoom
+			M.Poly({ M.ToScreen(C + F * S * 1.6f), M.ToScreen(C - F * S + R * S), M.ToScreen(C - F * S * 0.4f), M.ToScreen(C - F * S - R * S) }, FLinearColor(0.85f, 0.25f, 0.2f, 1.f));
+		}
+	}
+	if (M.Tris.Num() > 0)
+	{
+		FCanvasTriangleItem Item(M.Tris, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Item);
+	}
+	// north mark on the frame
+	const FVector2D N = M.Centre + FVector2D(FVector2D::DotProduct(FVector2D(1, 0), M.Right), -FVector2D::DotProduct(FVector2D(1, 0), M.Fwd)) * (Px * 0.5f - 10.f);
+	Canvas->SetDrawColor(FColor(255, 255, 255));
+	Canvas->DrawText(GEngine->GetSmallFont(), TEXT("N"), N.X - 4.f, N.Y - 7.f);
 }

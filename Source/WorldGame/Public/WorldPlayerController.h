@@ -41,6 +41,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "World|Camera") bool bEdgePan = false;        // off by default (LOCO experience)
 
 	bool bHelp = true;
+	/** v2.4 minimap (M) */
+	bool bMinimap = true;
 	EWorldMode Mode = EWorldMode::Free;
 	/** camera turns to look along the car */
 	bool bChase = true;

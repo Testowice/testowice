@@ -70,6 +70,7 @@ void AWorldPlayerController::SetupInputComponent()
 	Bind(EKeys::Tab, IE_Pressed, [this]() { ToggleCar(); });   // v2.4: Tab in / out (was Space)
 	Bind(EKeys::BackSpace, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ResetUpright(); });
 	Bind(EKeys::V, IE_Pressed, [this]() { bChase = !bChase; });
+	Bind(EKeys::M, IE_Pressed, [this]() { bMinimap = !bMinimap; });
 	Bind(EKeys::Escape, IE_Pressed, [this]()
 	{
 #if !WITH_EDITOR
@@ -111,12 +112,14 @@ void AWorldPlayerController::ToggleCar()
 		}
 		Car->SetInput(0, 0, false);
 		Person->SetInCar(false);
+		Car->SetEngine(false);
 		Person->PlaceAt(FVector2D(Out), Car->Yaw);
 		Select(EWorldMode::Person);
 	}
 	else if (NearCar())
 	{
 		Person->SetInCar(true);
+		Car->SetEngine(true);
 		Select(EWorldMode::Car);
 	}
 	bEnterOnArrive = false;
@@ -195,7 +198,7 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_mode="), S))
 			{
 				const float KeepDist = C->DistGoal;
-				if (S == TEXT("car") && Person.IsValid()) { Person->SetInCar(true); Select(EWorldMode::Car); }
+				if (S == TEXT("car") && Person.IsValid()) { Person->SetInCar(true); if (Car.IsValid()) Car->SetEngine(true); Select(EWorldMode::Car); }
 				C->DistGoal = KeepDist;
 			}
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_drive="), S, false))

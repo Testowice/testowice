@@ -5,7 +5,11 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Components/AudioComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "WorldEngineSound.h"
 
 namespace
 {
@@ -22,7 +26,8 @@ AWorldCar::AWorldCar()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> W(TEXT("/Game/World/Toys/SM_ToyWheel.SM_ToyWheel"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> R(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Toy(TEXT("/Game/World/Materials/M_WorldToy.M_WorldToy"));
-	BodyAsset = B.Object; WheelAsset = W.Object; RingAsset = R.Object; ToyMaterial = Toy.Object;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Pf(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	BodyAsset = B.Object; WheelAsset = W.Object; RingAsset = R.Object; ToyMaterial = Toy.Object; PuffAsset = Pf.Object;
 
 	Box = CreateDefaultSubobject<UBoxComponent>(TEXT("Box"));
 	RootComponent = Box;
@@ -66,6 +71,20 @@ AWorldCar::AWorldCar()
 	Ring->SetRelativeScale3D(FVector(5.0f, 5.0f, 0.01f));
 	Ring->SetVisibility(false);
 	Ring->SetCastShadow(false);
+
+	EngineAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("EngineAudio"));
+	EngineAudio->SetupAttachment(Box);
+	EngineAudio->bAutoActivate = false;
+	EngineAudio->bAllowSpatialization = false;   // the player sits in it: plain stereo
+
+	Dust = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Dust"));
+	Dust->SetupAttachment(Box);
+	Dust->SetUsingAbsoluteLocation(true);
+	Dust->SetUsingAbsoluteRotation(true);
+	Dust->SetUsingAbsoluteScale(true);
+	Dust->SetStaticMesh(PuffAsset);
+	Dust->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Dust->SetCastShadow(false);
 }
 
 void AWorldCar::BeginPlay()
@@ -77,6 +96,15 @@ void AWorldCar::BeginPlay()
 	WorldToy::ApplyMats(BodyMesh, Clay, Dark);
 	for (UStaticMeshComponent* W : Wheels) WorldToy::ApplyMats(W, Clay, Dark);
 	Ring->SetMaterial(0, WorldToy::MakeMark(this, ToyMaterial));
+	{
+		UMaterialInstanceDynamic* DustMat = UMaterialInstanceDynamic::Create(ToyMaterial ? ToyMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface), this);
+		DustMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.66f, 0.64f, 0.60f));
+		DustMat->SetScalarParameterValue(TEXT("Roughness"), 1.f);
+		Dust->SetMaterial(0, DustMat);
+		Dust->SetWorldTransform(FTransform::Identity);
+	}
+	EngineWave = NewObject<UWorldEngineSound>(this);
+	EngineAudio->SetSound(EngineWave);
 	Box->SetMassOverrideInKg(NAME_None, MassKg, true);
 	Box->SetCenterOfMass(FVector(0, 0, -38));          // low, like a toy with a weight in the floor: hard to roll
 	Home = FVector2D(GetActorLocation());
@@ -114,6 +142,8 @@ void AWorldCar::Tick(float Dt)
 	Super::Tick(Dt);
 	if (Dt <= 0.f) return;
 	Physics(FMath::Min(Dt, 0.05f));
+	TickSound(Dt);
+	TickDust(FMath::Min(Dt, 0.05f));
 
 	// fell off the table: back home; upside down and slow for 2 s: back on the wheels
 	if (GetActorLocation().Z < -3000.f) PlaceAt(Home, HomeYaw);
@@ -164,9 +194,12 @@ void AWorldCar::Physics(float Dt)
 		const bool bFront = i < 2;
 		const FVector WFwd0 = bFront ? FQuat(Up, FMath::DegreesToRadians(Steer)).RotateVector(Fwd) : Fwd;
 		float VLong = FVector::DotProduct(V, WFwd0);
+		bContact[i] = bHit && X > 0.f;
+		if (bHit) Contact[i] = H.ImpactPoint;
 		if (!bHit || X <= 0.f)
 		{
 			Compress[i] = 0.f;
+			Slip[i] = 0.f;
 			Spin[i] = FMath::Fmod(Spin[i] + FMath::RadiansToDegrees(VLong * Dt / WheelR), 360.f);
 			continue;
 		}
@@ -185,6 +218,7 @@ void AWorldCar::Physics(float Dt)
 		const FVector Vp = Box->GetPhysicsLinearVelocityAtPoint(H.ImpactPoint);
 		VLong = FVector::DotProduct(Vp, WFwd);
 		const float VLat = FVector::DotProduct(Vp, WRight);
+		Slip[i] = FMath::Abs(VLat);
 		const float FMax = Grip * Fs;
 		const float Cancel = M4 / Dt;                      // force that would stop this wheel's slip in one frame
 
@@ -222,4 +256,72 @@ void AWorldCar::Physics(float Dt)
 		Wheels[i]->SetRelativeLocation(WheelPos[i] - FVector(0, 0, WheelDrop[i]));
 		Wheels[i]->SetRelativeRotation(FRotator(-Spin[i], i < 2 ? Steer : 0.f, 0.f));
 	}
+}
+
+// ---------------------------------------------------------------- v2.4: engine sound, dust
+
+void AWorldCar::SetEngine(bool bOn)
+{
+	bEngine = bOn;
+	if (bOn && EngineAudio && !EngineAudio->IsPlaying()) EngineAudio->Play();
+}
+
+void AWorldCar::TickSound(float Dt)
+{
+	// a 4-speed box: each gear covers 16 km/h (top gear the rest); rpm climbs through the gear, drops at the change
+	const float Kmh = FMath::Abs(Speed) * 0.036f;
+	Gear = FMath::Min(3, FMath::FloorToInt(Kmh / 16.f));
+	const float Span = Gear < 3 ? 16.f : 40.f;
+	const float Frac = FMath::Clamp((Kmh - Gear * 16.f) / Span, 0.f, 1.f);
+	const float Thr = FMath::Abs(Throttle);
+	const float Want = Grounded > 0 ? 900.f + Frac * 2900.f + Thr * (Kmh < 3.f ? 1400.f : 350.f) : 900.f + Thr * 3500.f;   // in the air: revs freely
+	Rpm = FMath::FInterpTo(Rpm, Want, Dt, 6.f);
+	if (EngineWave)
+	{
+		EngineWave->Rpm = Rpm;
+		EngineWave->Throttle = Thr;
+		EngineWave->Volume = bEngine ? 0.55f : 0.f;
+	}
+	if (!bEngine && EngineAudio && EngineAudio->IsPlaying() && Rpm < 950.f) EngineAudio->Stop();
+}
+
+void AWorldCar::TickDust(float Dt)
+{
+	// new puffs behind each wheel on the ground: more with speed, many more when sliding sideways
+	const float Kmh = FMath::Abs(Speed) * 0.036f;
+	const FVector Back = -GetActorForwardVector() * FMath::Sign(Speed == 0.f ? 1.f : Speed);
+	for (int32 i = 0; i < 4; ++i)
+	{
+		if (!bContact[i]) { PuffDebt[i] = 0.f; continue; }
+		const float RatePerS = (i >= 2 ? 1.f : 0.4f) * FMath::Clamp((Kmh - 8.f) * 0.5f, 0.f, 18.f) + FMath::Clamp((Slip[i] - 120.f) * 0.06f, 0.f, 30.f);
+		PuffDebt[i] += RatePerS * Dt;
+		while (PuffDebt[i] >= 1.f && Puffs.Num() < 160)
+		{
+			PuffDebt[i] -= 1.f;
+			FPuff P;
+			P.P = Contact[i] + FVector(FMath::FRandRange(-30.f, 30.f), FMath::FRandRange(-30.f, 30.f), 20.f);
+			P.V = Back * FMath::FRandRange(40.f, 120.f) + FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(30.f, 80.f));
+			P.Age = 0.f;
+			P.Life = FMath::FRandRange(0.7f, 1.3f);
+			P.Size = FMath::FRandRange(0.7f, 1.15f) * (Slip[i] > 300.f ? 1.35f : 1.f);
+			Puffs.Add(P);
+		}
+		PuffDebt[i] = FMath::Min(PuffDebt[i], 1.f);
+	}
+	// age them: grow fast, then shrink to nothing; slow down, drift up
+	TArray<FTransform> T;
+	T.Reserve(Puffs.Num());
+	for (int32 k = Puffs.Num() - 1; k >= 0; --k)
+	{
+		FPuff& P = Puffs[k];
+		P.Age += Dt;
+		if (P.Age >= P.Life) { Puffs.RemoveAtSwap(k); continue; }
+		P.P += P.V * Dt;
+		P.V *= FMath::Exp(-2.5f * Dt);
+		const float A = P.Age / P.Life;
+		const float S = P.Size * FMath::Sin(FMath::Min(A * 1.6f, 1.f) * HALF_PI) * (1.f - A * A);
+		T.Add(FTransform(FRotator::ZeroRotator, P.P, FVector(S, S, S * 0.8f)));
+	}
+	Dust->ClearInstances();
+	if (T.Num() > 0) Dust->AddInstances(T, false, false);
 }
