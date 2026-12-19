@@ -111,7 +111,7 @@ void AWorldCameraPawn::ApplyCamera()
 			// in the car: the seat follows the body, the look turns with it (but stays level-ish when the car rolls)
 			const FVector Eye = T.TransformPosition(FpOffset);
 			const FRotator CarR = T.Rotator();
-			const FQuat Q = FRotator(CarR.Pitch * 0.8f, CarR.Yaw, CarR.Roll * 0.5f).Quaternion() * FRotator(LookPitch - 6.f, LookYaw, 0.f).Quaternion();
+			const FQuat Q = FRotator(CarR.Pitch * 0.8f, CarR.Yaw, CarR.Roll * 0.5f).Quaternion() * FRotator(LookPitch - 4.f, LookYaw, 0.f).Quaternion();
 			Camera->SetWorldLocationAndRotation(Eye, Q.Rotator());
 		}
 		else Camera->SetWorldLocationAndRotation(T.GetLocation() + FpOffset + FRotator(0.f, LookYaw, 0.f).Vector() * 12.f, FRotator(LookPitch, LookYaw, 0.f));

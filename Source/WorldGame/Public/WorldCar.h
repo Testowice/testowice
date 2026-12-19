@@ -62,6 +62,8 @@ public:
 	/** door opens, stays open Hold seconds, then shuts (getting in / out) */
 	void SwingDoor(float Hold = 0.7f);
 	void SetTint(const FLinearColor& C);
+	/** v2.5.1 first person in the car: the body without the cabin + the cabin seen from inside (dashboard, wheel, pillars, glass) */
+	void SetInterior(bool b);
 	/**
 	 * v2.5 town traffic: a car moved by AWorldTown (no physics; it still has lights, wheels and engine sound).
 	 * Set before BeginPlay (SpawnActorDeferred).
@@ -84,6 +86,9 @@ public:
 	/** driver's door (left), hinge at its front edge, and the dark doorway behind it */
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Door;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Doorway;
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Shell;
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Cockpit;
+	UPROPERTY(EditAnywhere, Category = "World|Car") TObjectPtr<UMaterialInterface> GlassMaterial;
 	/** dust puffs from the wheels: clay balls that grow, drift up and shrink away (world space) */
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UInstancedStaticMeshComponent> Dust;
 	UPROPERTY(EditAnywhere, Category = "World|Car") TObjectPtr<UStaticMesh> PuffAsset;
@@ -145,6 +150,7 @@ private:
 	float BlinkT = 0.f, IndicatorTurn = 0.f, LastYaw = 0.f;
 	float DoorAngle = 0.f, DoorHold = 0.f;
 	bool bDoorOpening = false, bDoorShut = true;
+	bool bInterior = false;
 	float KinSpeed = 0.f;
 	TWeakObjectPtr<AWorldDiorama> Diorama;
 	UPROPERTY(Transient) TObjectPtr<UWorldSfx> Sfx;

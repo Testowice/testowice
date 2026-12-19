@@ -120,6 +120,15 @@ AWorldCar::AWorldCar()
 		Doorway->SetRelativeScale3D(FVector(1.15f, 0.02f, 0.82f));
 		Doorway->SetVisibility(false);
 		Doorway->SetCastShadow(false);
+		// v2.5.1 inside view
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> Sh(TEXT("/Game/World/Cockpit/SM_KitCarShell.SM_KitCarShell"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> Ck(TEXT("/Game/World/Cockpit/SM_KitCockpit.SM_KitCockpit"));
+		static ConstructorHelpers::FObjectFinder<UMaterialInterface> Gl(TEXT("/Game/World/Materials/M_WorldGlass.M_WorldGlass"));
+		GlassMaterial = Gl.Object;
+		Shell = Mesh(TEXT("Shell"), Sh.Object, Body);
+		Cockpit = Mesh(TEXT("Cockpit"), Ck.Object, Body);
+		Shell->SetVisibility(false);
+		Cockpit->SetVisibility(false);
 	}
 
 	EngineAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("EngineAudio"));
@@ -176,6 +185,15 @@ void AWorldCar::BeginPlay()
 		for (int32 i = 0; i < Lenses.Num(); ++i) Lenses[i]->SetMaterial(0, LensMats[Which[i]]);
 	}
 	WorldToy::ApplyMats(Door, Clay, Dark);
+	WorldToy::ApplyMats(Shell, Clay, Dark);
+	WorldToy::ApplyMats(Cockpit, Clay, Dark);
+	if (GlassMaterial)
+	{
+		const int32 Gi = Cockpit->GetMaterialIndex(TEXT("Glass"));
+		UMaterialInstanceDynamic* Gm = UMaterialInstanceDynamic::Create(GlassMaterial, this);
+		Gm->SetScalarParameterValue(TEXT("Opacity"), 0.24f);
+		if (Gi != INDEX_NONE) Cockpit->SetMaterial(Gi, Gm);
+	}
 	Doorway->SetMaterial(0, Dark);
 	Sfx = NewObject<UWorldSfx>(this);
 	SfxAudio->SetSound(Sfx);
@@ -488,7 +506,7 @@ void AWorldCar::TickDoor(float Dt)
 		if (Sfx) Sfx->Play(EWorldSfx::DoorClose, 1.f);
 	}
 	Door->SetRelativeRotation(FRotator(0.f, DoorAngle, 0.f));
-	Doorway->SetVisibility(DoorAngle > 3.f);
+	Doorway->SetVisibility(DoorAngle > 3.f && !bInterior);
 }
 
 void AWorldCar::TickLights(float Dt)
@@ -541,4 +559,15 @@ void AWorldCar::DriveKinematic(const FVector& BoxCentre, const FRotator& Rot, fl
 		Wheels[i]->SetRelativeLocation(WheelPos[i]);
 		Wheels[i]->SetRelativeRotation(FRotator(-Spin[i], i < 2 ? Steer : 0.f, 0.f));
 	}
+}
+
+void AWorldCar::SetInterior(bool b)
+{
+	if (b == bInterior) return;
+	bInterior = b;
+	BodyMesh->SetVisibility(!b);
+	Door->SetVisibility(!b);
+	if (b) Doorway->SetVisibility(false);
+	Shell->SetVisibility(b);
+	Cockpit->SetVisibility(b);
 }

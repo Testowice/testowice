@@ -381,13 +381,15 @@ void AWorldPlayerController::SyncView()
 			C->FpTarget = T;
 			C->bFpRelative = bCar;
 			// driver's eyes (over the bonnet, actor = box centre 95 cm up) or the figure's eyes (actor = capsule centre 100 cm up)
-			C->FpOffset = bCar ? FVector(78.f, -30.f, 44.f) : FVector(0.f, 0.f, 58.f);   // car: just in front of the windscreen (the toy has no inside)
+			C->FpOffset = bCar ? FVector(-40.f, -36.f, 42.f) : FVector(0.f, 0.f, 58.f);   // car: driver's head (v2.5.1 inside view)
 			C->LookYaw = bCar ? 0.f : (C->bFirstPerson ? WorldYaw : T->GetActorRotation().Yaw);
 			C->LookPitch = bCar ? 0.f : -6.f;
 			bFpTargetCar = bCar;
 		}
 		C->bFirstPerson = true;
 	}
+	// v2.5.1: the car shows its inside when we sit in it in first person
+	if (Car.IsValid()) Car->SetInterior(C->bFirstPerson && C->bFpRelative && Mode == EWorldMode::Car);
 	// the figure is not drawn when we look out of its eyes
 	if (Person.IsValid() && !Person->IsInCar())
 	{
