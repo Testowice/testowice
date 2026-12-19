@@ -128,20 +128,20 @@ void AWorldHUD::DrawHUD()
 	const AWorldCameraPawn* C = Cast<AWorldCameraPawn>(PC->GetPawn());
 	UFont* F = GEngine->GetSmallFont();
 	const TCHAR* CarL[] = {
-		TEXT("WORLD  v2.9.1  IN THE CAR  (H hides this)"),
+		TEXT("WORLD  v2.9.2  IN THE CAR  (H hides this)"),
 		TEXT("W / S  gas, brake, reverse     A / D  steer     Shift  faster     Space  handbrake     B  horn"),
 		TEXT("Z / C  indicator left / right     X  hazard lights     Tab  get out     Backspace  back on the wheels     G  repair dents"),
 		TEXT("V  first / third person     RMB drag  look / orbit     wheel  zoom     Home  reset view     N  +12 hours     M  minimap     Esc  menu"),
 	};
 	const TCHAR* PersonL[] = {
-		TEXT("WORLD  v2.9.1  ON FOOT  (H hides this)"),
+		TEXT("WORLD  v2.9.2  ON FOOT  (H hides this)"),
 		TEXT("WASD  walk     Shift  run     LMB on the ground  walk there (around houses)"),
 		TEXT("Tab  get in (at the driver's door, left side)     LMB on the car  walk to it and get in"),
 		TEXT("V  first / third person     RMB drag  look / orbit     Q / E  turn     wheel  zoom     Home  reset view"),
 		TEXT("N  +12 hours     T  miniature blur     M  minimap     Esc  menu"),
 	};
 	const TCHAR* Free[] = {
-		TEXT("WORLD  v2.9.1  (H hides this)"),
+		TEXT("WORLD  v2.9.2  (H hides this)"),
 		TEXT("WASD / arrows  pan     Q / E  turn     R / F  tilt     RMB drag  orbit     wheel  zoom     N  +12 hours     Esc  menu"),
 	};
 	TArray<const TCHAR*> Lines;
