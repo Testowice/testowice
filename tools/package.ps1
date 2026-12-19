@@ -11,4 +11,6 @@ for ($i = 0; $i -lt 30; $i++) {
   "UBT busy (other project), waiting 60 s"; Start-Sleep 60
 }
 Select-String -Path $log -Pattern "BUILD SUCCESSFUL|BUILD FAILED|Error:" | Select-Object -Last 8 | ForEach-Object { $_.Line }
-if (Test-Path "$out\Windows\World.exe") { "OK $out\Windows\World.exe" } else { "NO EXE" }
+# v2.9.3 (author "build testowice.exe"): the launcher players click is Testowice.exe (the bootstrap finds World\Binaries by itself)
+if (Test-Path "$out\Windows\World.exe") { Rename-Item "$out\Windows\World.exe" "Testowice.exe" }
+if (Test-Path "$out\Windows\Testowice.exe") { "OK $out\Windows\Testowice.exe" } else { "NO EXE" }
