@@ -495,9 +495,10 @@ void AWorldCar::TickLights(float Dt)
 {
 	const float Night = AWorldLighting::NightNow;
 	bHeadOn = bEngine && Night > 0.35f;
+	const bool bBeams = bHeadOn && !bKinematic;   // town cars: glowing lamps only (no light, cheaper)
 	// glowing lenses must read in daylight too (the day exposure is darker)
 	const float Lit = FMath::Lerp(16.f, 5.f, Night);
-	for (USpotLightComponent* B : HeadBeams) if (B->IsVisible() != bHeadOn) B->SetVisibility(bHeadOn);
+	for (USpotLightComponent* B : HeadBeams) if (B->IsVisible() != bBeams) B->SetVisibility(bBeams);
 
 	// indicators: 1.5 blinks a second; a turn of more than 50 deg with the wheel back straight cancels left / right
 	if (Indicator != 0)
@@ -509,7 +510,7 @@ void AWorldCar::TickLights(float Dt)
 		const float Y = GetActorRotation().Yaw;
 		IndicatorTurn += FMath::FindDeltaAngleDegrees(LastYaw, Y);
 		LastYaw = Y;
-		if (Indicator != 2 && FMath::Abs(IndicatorTurn) > 50.f && FMath::Abs(SteerIn) < 0.2f && FMath::Abs(Steer) < 6.f) { Indicator = 0; bBlinkOn = false; }
+		if (!bKinematic && Indicator != 2 && FMath::Abs(IndicatorTurn) > 50.f && FMath::Abs(SteerIn) < 0.2f && FMath::Abs(Steer) < 6.f) { Indicator = 0; bBlinkOn = false; }
 	}
 	else bBlinkOn = false;
 

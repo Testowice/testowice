@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "WorldDiorama.h"
+#include "WorldLighting.h"
 #include "EngineUtils.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -111,21 +112,21 @@ void AWorldHUD::DrawHUD()
 	const AWorldCameraPawn* C = Cast<AWorldCameraPawn>(PC->GetPawn());
 	UFont* F = GEngine->GetSmallFont();
 	const TCHAR* CarL[] = {
-		TEXT("WORLD  v2.4  IN THE CAR  (H hides this)"),
-		TEXT("W / S  gas, brake, reverse     A / D  steer     Shift  faster"),
-		TEXT("Tab  get out     Backspace  back on the wheels     V  chase camera     M  minimap"),
-		TEXT("RMB drag  orbit     wheel  zoom     MMB drag  look around     Home  reset view"),
+		TEXT("WORLD  v2.5  IN THE CAR  (H hides this)"),
+		TEXT("W / S  gas, brake, reverse     A / D  steer     Shift  faster     Space  handbrake     B  horn"),
+		TEXT("Z / C  indicator left / right     X  hazard lights     Tab  get out     Backspace  back on the wheels"),
+		TEXT("V  first / third person     RMB drag  look / orbit     wheel  zoom     Home  reset view     N  +12 hours     M  minimap"),
 	};
 	const TCHAR* PersonL[] = {
-		TEXT("WORLD  v2.4  ON FOOT  (H hides this)"),
+		TEXT("WORLD  v2.5  ON FOOT  (H hides this)"),
 		TEXT("WASD  walk     Shift  run     LMB on the ground  walk there (around houses)"),
 		TEXT("Tab  get in (at the driver's door, left side)     LMB on the car  walk to it and get in"),
-		TEXT("RMB drag  orbit     wheel  zoom     MMB drag  look around     Home  reset view"),
-		TEXT("T  miniature blur     M  minimap     Esc  quit"),
+		TEXT("V  first / third person     RMB drag  look / orbit     Q / E  turn     wheel  zoom     Home  reset view"),
+		TEXT("N  +12 hours     T  miniature blur     M  minimap     Esc  quit"),
 	};
 	const TCHAR* Free[] = {
-		TEXT("WORLD  v2.4  (H hides this)"),
-		TEXT("WASD / arrows  pan     Q / E  turn     R / F  tilt     RMB drag  orbit     wheel  zoom"),
+		TEXT("WORLD  v2.5  (H hides this)"),
+		TEXT("WASD / arrows  pan     Q / E  turn     R / F  tilt     RMB drag  orbit     wheel  zoom     N  +12 hours"),
 	};
 	TArray<const TCHAR*> Lines;
 	if (PC->Mode == EWorldMode::Car) Lines.Append(CarL, UE_ARRAY_COUNT(CarL));
@@ -140,10 +141,12 @@ void AWorldHUD::DrawHUD()
 		Canvas->DrawText(F, L, 16.f, Y);
 		Y += 16.f;
 	}
+	FString Clock;
+	{ TActorIterator<AWorldLighting> Li(GetWorld()); if (Li) Clock = Li->ClockText(); }
 	if (C)
 	{
-		FString S = FString::Printf(TEXT("dist %.0f m  yaw %.0f  pitch %.0f  miniature %s"), C->Dist / 100.f, FMath::Fmod(C->Yaw + 3600.f, 360.f), C->Pitch, C->bMiniature ? TEXT("on") : TEXT("off"));
-		if (PC->Mode == EWorldMode::Car && PC->GetCar()) S += FString::Printf(TEXT("   car %.0f km/h  wheels down %d  chase %s"), FMath::Abs(PC->GetCar()->GetSpeedKmh()), PC->GetCar()->WheelsOnGround(), PC->bChase ? TEXT("on") : TEXT("off"));
+		FString S = FString::Printf(TEXT("%s   dist %.0f m  yaw %.0f  pitch %.0f  miniature %s%s"), *Clock, C->Dist / 100.f, FMath::Fmod(C->Yaw + 3600.f, 360.f), C->Pitch, C->bMiniature ? TEXT("on") : TEXT("off"), C->bFirstPerson ? TEXT("   first person") : TEXT(""));
+		if (PC->Mode == EWorldMode::Car && PC->GetCar()) { const AWorldCar* Cr = PC->GetCar(); S += FString::Printf(TEXT("   car %.0f km/h  gear %d  wheels down %d%s%s%s"), FMath::Abs(Cr->GetSpeedKmh()), Cr->GetGear() + 1, Cr->WheelsOnGround(), Cr->GetHandbrake() ? TEXT("  HANDBRAKE") : TEXT(""), Cr->GetIndicator() == -1 ? TEXT("  <-") : Cr->GetIndicator() == 1 ? TEXT("  ->") : Cr->GetIndicator() == 2 ? TEXT("  <->") : TEXT(""), Cr->HeadlightsOn() ? TEXT("  lights") : TEXT("")); }
 		Canvas->SetDrawColor(FColor(230, 230, 230));
 		Canvas->DrawText(F, S, 16.f, Y + 4.f);
 	}
@@ -165,7 +168,7 @@ void AWorldHUD::DrawMinimap(const AWorldPlayerController* PC)
 	M.Scale = Px * 0.5f / RangeCm;
 	AActor* Me = PC->Mode == EWorldMode::Car && PC->GetCar() ? static_cast<AActor*>(PC->GetCar()) : static_cast<AActor*>(PC->GetPerson());
 	M.Me = Me ? FVector2D(Me->GetActorLocation()) : FVector2D(Cam->Focus);
-	const float Yaw = FMath::DegreesToRadians(Cam->Yaw);
+	const float Yaw = FMath::DegreesToRadians(!Cam->bFirstPerson ? Cam->Yaw : (Cam->bFpRelative && PC->GetCar() ? PC->GetCar()->Yaw + Cam->LookYaw : Cam->LookYaw));
 	M.Fwd = FVector2D(FMath::Cos(Yaw), FMath::Sin(Yaw));
 	M.Right = FVector2D(-FMath::Sin(Yaw), FMath::Cos(Yaw));
 
@@ -174,6 +177,12 @@ void AWorldHUD::DrawMinimap(const AWorldPlayerController* PC)
 	const FVector2D Org(D->GetActorLocation());
 	const float H = D->Size * 0.5f;
 	M.Box(Org, FVector2D(H, H), 0.f, FLinearColor(0.80f, 0.80f, 0.78f, 1.f));
+	// v2.5 river (under the roads: they cross it on bridges)
+	for (float Y = M.Me.Y - RangeCm * 1.5f; Y < M.Me.Y + RangeCm * 1.5f; Y += 300.f)
+	{
+		if (FMath::Abs(Y - Org.Y) > H) continue;
+		M.Box(FVector2D(D->RiverXAt(Y), Y), FVector2D(650.f, 160.f), 0.f, FLinearColor(0.45f, 0.62f, 0.85f, 1.f));
+	}
 	// roads
 	const FLinearColor RoadC(0.55f, 0.55f, 0.56f, 1.f);
 	for (float Y : D->RoadsAlongX) M.Box(Org + FVector2D(0, Y), FVector2D(H - 200.f, D->RoadWidth * 0.5f), 0.f, RoadC);
@@ -189,8 +198,20 @@ void AWorldHUD::DrawMinimap(const AWorldPlayerController* PC)
 		case 0: M.Box(C, O.Half, O.Yaw, FLinearColor(0.60f, 0.46f, 0.40f, 1.f)); break;
 		case 1: M.Disc(C, O.Half.X * 9.f, FLinearColor(0.55f, 0.72f, 0.52f, 1.f), 6); break;
 		case 2: M.Disc(C, O.Half.X * 0.8f, FLinearColor(0.62f, 0.62f, 0.60f, 1.f), 6); break;
-		default: M.Box(C, O.Half * 0.95f, 0.f, FLinearColor(0.45f, 0.62f, 0.85f, 1.f)); break;
+		case 3: M.Box(C, O.Half * 0.95f, 0.f, FLinearColor(0.45f, 0.62f, 0.85f, 1.f)); break;
+		default: M.Box(C, O.Half, O.Yaw, FLinearColor(0.50f, 0.50f, 0.48f, 1.f)); break;
 		}
+	}
+	// v2.5 town: traffic (grey) and walkers (small dots)
+	for (TActorIterator<AWorldCar> Ci(GetWorld()); Ci; ++Ci)
+	{
+		if (!Ci->bKinematic || FVector2D::Distance(FVector2D(Ci->GetActorLocation()), M.Me) > Far) continue;
+		M.Box(FVector2D(Ci->GetActorLocation()), FVector2D(210.f, 90.f), Ci->GetActorRotation().Yaw, FLinearColor(0.25f, 0.25f, 0.28f, 1.f));
+	}
+	for (TActorIterator<AWorldPerson> Pi(GetWorld()); Pi; ++Pi)
+	{
+		if (!Pi->bNpc || FVector2D::Distance(FVector2D(Pi->GetActorLocation()), M.Me) > Far) continue;
+		M.Disc(FVector2D(Pi->GetActorLocation()), 3.f / M.Scale, FLinearColor(0.3f, 0.3f, 0.32f, 1.f), 6);
 	}
 	// the car (outline + nose) and the figure (arrow)
 	if (const AWorldCar* Car = PC->GetCar())

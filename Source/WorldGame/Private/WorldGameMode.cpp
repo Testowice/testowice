@@ -6,9 +6,12 @@
 #include "WorldLighting.h"
 #include "WorldCar.h"
 #include "WorldPerson.h"
+#include "WorldTown.h"
 #include "EngineUtils.h"
 #include "WorldToyKit.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 AWorldGameMode::AWorldGameMode()
 {
@@ -50,4 +53,6 @@ void AWorldGameMode::StartPlay()
 		const FVector2D P = At + FVector2D(650.f, D ? D->RoadWidth * 0.42f : 300.f);
 		if (AWorldPerson* Pe = W->SpawnActor<AWorldPerson>(FVector(P.X, P.Y, 200.f), FRotator::ZeroRotator)) Pe->PlaceAt(P, -150.f);
 	}
+	// v2.5: traffic and walkers (after the player's car and figure)
+	if (!TActorIterator<AWorldTown>(W) && !FParse::Param(FCommandLine::Get(), TEXT("world_notown"))) W->SpawnActor<AWorldTown>();
 }

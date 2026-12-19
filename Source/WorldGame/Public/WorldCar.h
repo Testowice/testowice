@@ -56,6 +56,7 @@ public:
 	/** 0 off, -1 left, 1 right, 2 hazard; pressing the same one again turns it off */
 	void ToggleIndicator(int32 Which);
 	int32 GetIndicator() const { return Indicator; }
+	void SetIndicator(int32 Which) { if (Which != Indicator) { Indicator = Which; BlinkT = 0.f; IndicatorTurn = 0.f; } }
 	bool IndicatorLit() const { return bBlinkOn; }
 	bool HeadlightsOn() const { return bHeadOn; }
 	/** door opens, stays open Hold seconds, then shuts (getting in / out) */
