@@ -65,6 +65,19 @@ public:
 
 	void ApplyCamera();
 
+	/**
+	 * v2.5 first person (V): the camera sits at FpOffset on FpTarget (the figure's eyes, or the driver's seat).
+	 * LookYaw / LookPitch: absolute on foot; relative to the car when bFpRelative. Mouse orbit / Q E R F turn the look.
+	 */
+	bool bFirstPerson = false;
+	bool bFpRelative = false;
+	TWeakObjectPtr<AActor> FpTarget;
+	FVector FpOffset = FVector::ZeroVector;
+	float LookYaw = 0.f, LookPitch = 0.f;
+	UPROPERTY(EditAnywhere, Category = "World|Camera") float FpFov = 78.f;
+	/** direction WASD walks along (the look in first person, the camera yaw otherwise) */
+	float MoveYaw() const { return bFirstPerson && !bFpRelative ? LookYaw : Yaw; }
+
 protected:
 	virtual void BeginPlay() override;
 	float GroundZ(const FVector& P) const;

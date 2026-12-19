@@ -7,6 +7,9 @@
 class AWorldCameraPawn;
 class AWorldCar;
 class AWorldPerson;
+class UWorldSfx;
+class UWorldAmbient;
+class UAudioComponent;
 
 /** what WASD and the left click control */
 enum class EWorldMode : uint8 { Free, Car, Person };
@@ -20,7 +23,7 @@ enum class EWorldMode : uint8 { Free, Car, Person };
  * v2.1 (author): the player is the figure; WASD walks it (Shift run) or drives the car (Shift faster),
  *   Tab gets in (standing at the driver's door, the car's left side) / out (v2.4, was Space), LMB on the ground walks there around houses, LMB on the car walks to it and gets in,
  *   the mouse is the camera (RMB orbit, wheel zoom, MMB drag look around: the camera returns when the player moves),
- *   V chase camera, Backspace puts the car back on its wheels, Home resets the view.
+ *   v2.5: V first / third person, Space handbrake, B horn, Z / C indicators, X hazard lights, N 12 hours on, Backspace puts the car back on its wheels, Home resets the view.
  */
 UCLASS()
 class WORLDGAME_API AWorldPlayerController : public APlayerController
@@ -46,6 +49,8 @@ public:
 	EWorldMode Mode = EWorldMode::Free;
 	/** camera turns to look along the car */
 	bool bChase = true;
+	/** v2.5 (V): first person on foot and in the car */
+	bool bFirstPerson = false;
 	AWorldCar* GetCar() const { return Car.Get(); }
 	AWorldPerson* GetPerson() const { return Person.Get(); }
 	void Select(EWorldMode M);
@@ -62,6 +67,16 @@ private:
 	void Click();
 	void FindToys();
 	bool bFollow = true, bEnterOnArrive = false, bStarted = false;
+	// v2.5: first person (V), the player's own sounds (footsteps) and the background (wind, birds, crickets)
+	void ToggleView() { bFirstPerson = !bFirstPerson; }
+	void SyncView();
+	void TickSounds(float Dt);
+	UPROPERTY(Transient) TObjectPtr<UWorldSfx> Sfx;
+	UPROPERTY(Transient) TObjectPtr<UWorldAmbient> Ambient;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> SfxComp;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> AmbientComp;
+	int32 LastFoot = 0;
+	bool bFpTargetCar = false;
 	TWeakObjectPtr<AWorldCar> Car;
 	TWeakObjectPtr<AWorldPerson> Person;
 

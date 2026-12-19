@@ -12,6 +12,9 @@ class UMaterialInstanceDynamic;
 class UAudioComponent;
 class UInstancedStaticMeshComponent;
 class UWorldEngineSound;
+class UWorldSfx;
+class USpotLightComponent;
+class AWorldDiorama;
 
 /**
  * Toy car in white clay (model from tools/v2_toys_blender.py) on real rigid-body physics (v2.1):
@@ -46,12 +49,40 @@ public:
 	float GetRpm() const { return Rpm; }
 	int32 GetGear() const { return Gear; }
 
+	// v2.5: handbrake (Space), horn (B), indicators (Z left, C right, X hazard), lights, door
+	void SetHandbrake(bool b) { bHandbrake = b; }
+	bool GetHandbrake() const { return bHandbrake; }
+	void SetHorn(bool b);
+	/** 0 off, -1 left, 1 right, 2 hazard; pressing the same one again turns it off */
+	void ToggleIndicator(int32 Which);
+	int32 GetIndicator() const { return Indicator; }
+	bool IndicatorLit() const { return bBlinkOn; }
+	bool HeadlightsOn() const { return bHeadOn; }
+	/** door opens, stays open Hold seconds, then shuts (getting in / out) */
+	void SwingDoor(float Hold = 0.7f);
+	void SetTint(const FLinearColor& C);
+	/**
+	 * v2.5 town traffic: a car moved by AWorldTown (no physics; it still has lights, wheels and engine sound).
+	 * Set before BeginPlay (SpawnActorDeferred).
+	 */
+	bool bKinematic = false;
+	/** traffic car for this frame: box centre, facing, speed (cm/s, for the wheels and engine), steer (deg), braking */
+	void DriveKinematic(const FVector& BoxCentre, const FRotator& Rot, float InSpeed, float InSteer, bool bBrake, float Dt);
+	static constexpr float RestBoxZ = 95.f;
+
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UBoxComponent> Box;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<USceneComponent> Body;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> BodyMesh;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Ring;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UAudioComponent> EngineAudio;
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UAudioComponent> SfxAudio;
+	/** v2.5 lamp lenses: 0,1 head, 2,3 tail/brake, 4,5 reverse, 6..9 indicators (front R, front L, rear R, rear L) */
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TArray<TObjectPtr<UStaticMeshComponent>> Lenses;
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TArray<TObjectPtr<USpotLightComponent>> HeadBeams;
+	/** driver's door (left), hinge at its front edge, and the dark doorway behind it */
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Door;
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Doorway;
 	/** dust puffs from the wheels: clay balls that grow, drift up and shrink away (world space) */
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UInstancedStaticMeshComponent> Dust;
 	UPROPERTY(EditAnywhere, Category = "World|Car") TObjectPtr<UStaticMesh> PuffAsset;
@@ -107,6 +138,18 @@ private:
 	float PuffDebt[4] = { 0, 0, 0, 0 };
 	void TickSound(float Dt);
 	void TickDust(float Dt);
+	// v2.5
+	bool bHandbrake = false, bBraking = false, bReversing = false, bHeadOn = false, bBlinkOn = false;
+	int32 Indicator = 0;
+	float BlinkT = 0.f, IndicatorTurn = 0.f, LastYaw = 0.f;
+	float DoorAngle = 0.f, DoorHold = 0.f;
+	bool bDoorOpening = false, bDoorShut = true;
+	float KinSpeed = 0.f;
+	TWeakObjectPtr<AWorldDiorama> Diorama;
+	UPROPERTY(Transient) TObjectPtr<UWorldSfx> Sfx;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> LensMats;   // head, tail, reverse, ind R, ind L
+	void TickLights(float Dt);
+	void TickDoor(float Dt);
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Clay;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Dark;
 	void Physics(float Dt);

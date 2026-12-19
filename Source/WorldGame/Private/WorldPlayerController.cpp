@@ -3,6 +3,12 @@
 #include "WorldCar.h"
 #include "WorldPerson.h"
 #include "WorldToyKit.h"
+#include "WorldLighting.h"
+#include "WorldDiorama.h"
+#include "WorldSound.h"
+#include "Components/AudioComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 #include "Components/InputComponent.h"
 #include "Engine/GameViewportClient.h"
@@ -70,7 +76,16 @@ void AWorldPlayerController::SetupInputComponent()
 	Bind(EKeys::LeftMouseButton, IE_Pressed, [this]() { Click(); });
 	Bind(EKeys::Tab, IE_Pressed, [this]() { ToggleCar(); });   // v2.4: Tab in / out (was Space)
 	Bind(EKeys::BackSpace, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ResetUpright(); });
-	Bind(EKeys::V, IE_Pressed, [this]() { bChase = !bChase; });
+	Bind(EKeys::V, IE_Pressed, [this]() { ToggleView(); });   // v2.5: first / third person (chase is always on)
+	// v2.5 car keys: Space handbrake (held), B horn (held), Z / C indicators left / right, X hazard lights; N = 12 hours on
+	Bind(EKeys::SpaceBar, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->SetHandbrake(true); });
+	Bind(EKeys::SpaceBar, IE_Released, [this]() { if (Car.IsValid()) Car->SetHandbrake(false); });
+	Bind(EKeys::B, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->SetHorn(true); });
+	Bind(EKeys::B, IE_Released, [this]() { if (Car.IsValid()) Car->SetHorn(false); });
+	Bind(EKeys::Z, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ToggleIndicator(-1); });
+	Bind(EKeys::C, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ToggleIndicator(1); });
+	Bind(EKeys::X, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ToggleIndicator(2); });
+	Bind(EKeys::N, IE_Pressed, [this]() { TActorIterator<AWorldLighting> It(GetWorld()); if (It) It->SkipHalfDay(); });
 	Bind(EKeys::M, IE_Pressed, [this]() { bMinimap = !bMinimap; });
 	Bind(EKeys::Escape, IE_Pressed, [this]()
 	{
@@ -82,8 +97,9 @@ void AWorldPlayerController::SetupInputComponent()
 
 void AWorldPlayerController::FindToys()
 {
-	if (!Car.IsValid()) { TActorIterator<AWorldCar> It(GetWorld()); if (It) Car = *It; }
-	if (!Person.IsValid()) { TActorIterator<AWorldPerson> It(GetWorld()); if (It) Person = *It; }
+	// v2.5: the town has more cars and people; the player's are the ones not moved by the town
+	if (!Car.IsValid()) for (TActorIterator<AWorldCar> It(GetWorld()); It; ++It) if (!It->bKinematic) { Car = *It; break; }
+	if (!Person.IsValid()) for (TActorIterator<AWorldPerson> It(GetWorld()); It; ++It) if (!It->bNpc) { Person = *It; break; }
 }
 
 bool AWorldPlayerController::NearCar() const
@@ -112,6 +128,8 @@ void AWorldPlayerController::ToggleCar()
 			if (!GetWorld()->OverlapAnyTestByChannel(FVector(P.X, P.Y, Car->GetActorLocation().Z + 10.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(36.f, 70.f), Q)) { Out = P; break; }
 		}
 		Car->SetInput(0, 0, false);
+		Car->SetHorn(false);
+		Car->SwingDoor(0.5f);
 		Person->SetInCar(false);
 		Car->SetEngine(false);
 		Person->PlaceAt(FVector2D(Out), Car->Yaw);
@@ -121,6 +139,7 @@ void AWorldPlayerController::ToggleCar()
 	{
 		Person->SetInCar(true);
 		Car->SetEngine(true);
+		Car->SwingDoor(0.45f);
 		Select(EWorldMode::Car);
 	}
 	bEnterOnArrive = false;
@@ -289,7 +308,7 @@ void AWorldPlayerController::PlayerTick(float Dt)
 		FVector2D Dir(0, 0);
 		if (!Pan.IsZero())
 		{
-			const FRotator R(0.f, C->Yaw, 0.f);
+			const FRotator R(0.f, C->MoveYaw(), 0.f);
 			const FVector W3 = FRotationMatrix(R).GetUnitAxis(EAxis::Y) * Pan.X + R.Vector() * Pan.Y;
 			Dir = FVector2D(W3.X, W3.Y);
 		}
@@ -320,7 +339,9 @@ void AWorldPlayerController::PlayerTick(float Dt)
 		OrbitLast = M;
 		C->OrbitBy(D.X * OrbitPerPixel, -D.Y * OrbitPerPixel);
 	}
-	if (bGrab)
+	SyncView();
+	TickSounds(Dt);
+	if (bGrab && !C->bFirstPerson)
 	{
 		// the ground point picked on press stays under the cursor
 		FVector Now;
@@ -330,4 +351,88 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			C->SetFocusNow(C->Focus + Delta);
 		}
 	}
+}
+
+// ---------------------------------------------------------------- v2.5: first person, sounds
+
+void AWorldPlayerController::SyncView()
+{
+	AWorldCameraPawn* C = Cam();
+	if (!C) return;
+	const bool bWant = bFirstPerson && ((Mode == EWorldMode::Car && Car.IsValid()) || (Mode == EWorldMode::Person && Person.IsValid()));
+	if (!bWant)
+	{
+		if (C->bFirstPerson)
+		{
+			// back to the toy view, looking the way the eyes looked
+			C->YawGoal = C->Yaw = bFpTargetCar && Car.IsValid() ? Car->Yaw + C->LookYaw : C->LookYaw;
+			C->FpTarget = nullptr;
+		}
+		C->bFirstPerson = false;
+	}
+	else
+	{
+		const bool bCar = Mode == EWorldMode::Car;
+		AActor* T = bCar ? static_cast<AActor*>(Car.Get()) : static_cast<AActor*>(Person.Get());
+		if (!C->bFirstPerson || C->FpTarget.Get() != T)
+		{
+			const float WorldYaw = C->bFirstPerson ? (C->bFpRelative && Car.IsValid() ? Car->Yaw + C->LookYaw : C->LookYaw) : C->Yaw;
+			C->FpTarget = T;
+			C->bFpRelative = bCar;
+			// driver's eyes (left seat, actor = box centre 95 cm up) or the figure's eyes (actor = capsule centre 100 cm up)
+			C->FpOffset = bCar ? FVector(-25.f, -36.f, 47.f) : FVector(0.f, 0.f, 58.f);
+			C->LookYaw = bCar ? 0.f : (C->bFirstPerson ? WorldYaw : T->GetActorRotation().Yaw);
+			C->LookPitch = bCar ? 0.f : -6.f;
+			bFpTargetCar = bCar;
+		}
+		C->bFirstPerson = true;
+	}
+	// the figure is not drawn when we look out of its eyes
+	if (Person.IsValid() && !Person->IsInCar())
+	{
+		const bool bHide = C->bFirstPerson && Mode == EWorldMode::Person;
+		if (Person->IsHidden() != bHide) Person->SetActorHiddenInGame(bHide);
+	}
+}
+
+void AWorldPlayerController::TickSounds(float Dt)
+{
+	AWorldCameraPawn* C = Cam();
+	if (!C) return;
+	if (!Sfx)
+	{
+		Sfx = NewObject<UWorldSfx>(this);
+		SfxComp = UGameplayStatics::CreateSound2D(this, Sfx, 1.f, 1.f, 0.f, nullptr, false, false);
+		if (SfxComp) SfxComp->Play();
+		Ambient = NewObject<UWorldAmbient>(this);
+		AmbientComp = UGameplayStatics::CreateSound2D(this, Ambient, 1.f, 1.f, 0.f, nullptr, false, false);
+		if (AmbientComp) AmbientComp->Play();
+	}
+	// footsteps: a foot lands at walk phase pi/2 and 3pi/2; hard on roads / pavements / bridges, soft on grass
+	if (Mode == EWorldMode::Person && Person.IsValid() && !Person->IsInCar())
+	{
+		const float Ph = Person->GetStepPhase();
+		const int32 Foot = int32(FMath::FloorToFloat((Ph + HALF_PI) / PI)) & 1;
+		if (Foot != LastFoot && Person->IsWalking())
+		{
+			bool bHard = false;
+			TActorIterator<AWorldDiorama> It(GetWorld());
+			if (It)
+			{
+				const FVector2D P(Person->GetActorLocation());
+				bHard = It->SurfaceZ(P) > It->TerrainZ(P) + 2.f || Person->GetActorLocation().Z - 100.f > It->SurfaceZ(P) + 20.f;
+			}
+			const float Near = C->bFirstPerson ? 1.f : FMath::Clamp(1.f - (C->Dist - 900.f) / 6000.f, 0.15f, 1.f);
+			Sfx->Play(bHard ? EWorldSfx::StepHard : EWorldSfx::StepSoft, Near * FMath::FRandRange(0.8f, 1.05f));
+		}
+		LastFoot = Foot;
+	}
+	// background: wind grows high up and when driving fast; birds by day, crickets at night
+	const float Kmh = Mode == EWorldMode::Car && Car.IsValid() ? FMath::Abs(Car->GetSpeedKmh()) : 0.f;
+	Ambient->Night = AWorldLighting::NightNow;
+	Ambient->Wind = FMath::Clamp((C->bFirstPerson ? 0.f : (C->Dist - 3000.f) / 30000.f) + Kmh / 120.f, 0.f, 1.f);
+	Ambient->Volume = 0.55f;
+	// the ears are near the player (not up at the camera), so the town's cars sound right
+	const FVector Ear = C->bFirstPerson ? C->Camera->GetComponentLocation() : C->Focus + FVector(0, 0, 250.f);
+	SetAudioListenerOverride(nullptr, Ear, C->Camera->GetComponentRotation());
 }

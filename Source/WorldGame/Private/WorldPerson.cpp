@@ -77,6 +77,8 @@ void AWorldPerson::BeginPlay()
 	PlaceAt(FVector2D(GetActorLocation()), Yaw);
 }
 
+void AWorldPerson::SetTint(const FLinearColor& C) { if (Clay) Clay->SetVectorParameterValue(TEXT("Color"), C); }
+
 void AWorldPerson::SetSelected(bool b) { Ring->SetVisibility(b); if (!b) DirectIn = FVector2D::ZeroVector; }
 
 void AWorldPerson::PlaceAt(const FVector2D& XY, float InYaw)
@@ -152,7 +154,16 @@ void AWorldPerson::Tick(float Dt)
 		SetActorRotation(FRotator(0, Yaw, 0));
 		const float Facing = FMath::Clamp(FVector2D::DotProduct(Want, FVector2D(FRotator(0, Yaw, 0).Vector())), 0.2f, 1.f);
 		const FVector Before = GetActorLocation();
-		WorldToy::MoveSlide(this, FVector(Want.X, Want.Y, 0) * Spd * Facing * Dt);
+		FVector Step = FVector(Want.X, Want.Y, 0) * Spd * Facing * Dt;
+		// v2.5: no walking into the river or a pond (bridges and the footbridge are fine: the ground there is high)
+		if (!Dio.IsValid()) { TActorIterator<AWorldDiorama> It(GetWorld()); if (It) Dio = *It; }
+		if (Dio.IsValid())
+		{
+			const FVector2D Ahead = FVector2D(Before) + Want * 40.f;
+			if (Dio->IsWater(Ahead) && WorldToy::GroundZ(GetWorld(), Ahead, Before.Z, -99999.f, this) < Dio->WaterZ + 15.f && Ground > Dio->WaterZ + 15.f)
+				Step = FVector::ZeroVector;
+		}
+		WorldToy::MoveSlide(this, Step);
 		Moved = FVector::Dist2D(Before, GetActorLocation());
 		// blocked (wall in the way of a clicked target): give up after a moment
 		if (bHasTarget)

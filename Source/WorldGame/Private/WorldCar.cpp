@@ -10,6 +10,11 @@
 #include "Components/AudioComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "WorldEngineSound.h"
+#include "WorldSound.h"
+#include "WorldDiorama.h"
+#include "WorldLighting.h"
+#include "EngineUtils.h"
+#include "Components/SpotLightComponent.h"
 
 namespace
 {
@@ -72,10 +77,59 @@ AWorldCar::AWorldCar()
 	Ring->SetVisibility(false);
 	Ring->SetCastShadow(false);
 
+	// v2.5 lamp lenses: thin discs just in front of the lamps of the model (engine cylinder: 100 cm, axis Z -> X)
+	{
+		struct FL { FVector P; float D; };
+		const FL L[10] = {
+			{ FVector(219, 62, 84), 30.f }, { FVector(219, -62, 84), 30.f },       // head
+			{ FVector(-217, 66, 86), 22.f }, { FVector(-217, -66, 86), 22.f },     // tail / brake
+			{ FVector(-217, 40, 86), 13.f }, { FVector(-217, -40, 86), 13.f },     // reverse
+			{ FVector(214, 78, 64), 12.f }, { FVector(214, -78, 64), 12.f },       // indicators front R, L
+			{ FVector(-217, 80, 66), 12.f }, { FVector(-217, -80, 66), 12.f } };   // rear R, L
+		for (int32 i = 0; i < 10; ++i)
+		{
+			UStaticMeshComponent* C = Mesh(*FString::Printf(TEXT("Lens%d"), i), RingAsset, Body);
+			C->SetRelativeLocation(L[i].P);
+			C->SetRelativeRotation(FRotator(90.f, 0.f, 0.f));
+			C->SetRelativeScale3D(FVector(L[i].D / 100.f, L[i].D / 100.f, 0.03f));
+			C->SetCastShadow(false);
+			Lenses.Add(C);
+		}
+		for (int32 s = 0; s < 2; ++s)
+		{
+			USpotLightComponent* Hb = CreateDefaultSubobject<USpotLightComponent>(*FString::Printf(TEXT("HeadBeam%d"), s));
+			Hb->SetupAttachment(Body);
+			Hb->SetRelativeLocation(FVector(226, s ? -62.f : 62.f, 84));
+			Hb->SetRelativeRotation(FRotator(-7.f, 0.f, 0.f));
+			Hb->SetIntensityUnits(ELightUnits::Candelas);
+			Hb->SetIntensity(260.f);
+			Hb->SetAttenuationRadius(4200.f);
+			Hb->SetInnerConeAngle(14.f);
+			Hb->SetOuterConeAngle(30.f);
+			Hb->SetLightColor(FLinearColor(1.f, 0.9f, 0.72f));
+			Hb->SetCastShadows(false);
+			Hb->SetVisibility(false);
+			HeadBeams.Add(Hb);
+		}
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> Dm(TEXT("/Game/World/Kit/SM_KitCarDoor.SM_KitCarDoor"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> Cu(TEXT("/Engine/BasicShapes/Cube.Cube"));
+		Door = Mesh(TEXT("Door"), Dm.Object, Body);
+		Door->SetRelativeLocation(FVector(55, -86, 0));
+		Doorway = Mesh(TEXT("Doorway"), Cu.Object, Body);
+		Doorway->SetRelativeLocation(FVector(-10, -80, 102));
+		Doorway->SetRelativeScale3D(FVector(1.15f, 0.02f, 0.82f));
+		Doorway->SetVisibility(false);
+		Doorway->SetCastShadow(false);
+	}
+
 	EngineAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("EngineAudio"));
 	EngineAudio->SetupAttachment(Box);
 	EngineAudio->bAutoActivate = false;
 	EngineAudio->bAllowSpatialization = false;   // the player sits in it: plain stereo
+	SfxAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("SfxAudio"));
+	SfxAudio->SetupAttachment(Box);
+	SfxAudio->bAutoActivate = false;
+	SfxAudio->bAllowSpatialization = false;
 
 	Dust = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Dust"));
 	Dust->SetupAttachment(Box);
@@ -105,6 +159,49 @@ void AWorldCar::BeginPlay()
 	}
 	EngineWave = NewObject<UWorldEngineSound>(this);
 	EngineAudio->SetSound(EngineWave);
+	// v2.5 lenses: head (warm white), tail/brake (red), reverse (white), indicators (amber, R then L)
+	{
+		const FLinearColor Base[5] = { FLinearColor(0.95f, 0.93f, 0.85f), FLinearColor(0.55f, 0.08f, 0.06f), FLinearColor(0.85f, 0.85f, 0.85f), FLinearColor(0.85f, 0.45f, 0.08f), FLinearColor(0.85f, 0.45f, 0.08f) };
+		const FLinearColor Emit[5] = { FLinearColor(1.f, 0.9f, 0.7f), FLinearColor(1.f, 0.05f, 0.02f), FLinearColor(1.f, 1.f, 1.f), FLinearColor(1.f, 0.45f, 0.05f), FLinearColor(1.f, 0.45f, 0.05f) };
+		for (int32 k = 0; k < 5; ++k)
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ToyMaterial ? ToyMaterial.Get() : UMaterial::GetDefaultMaterial(MD_Surface), this);
+			M->SetVectorParameterValue(TEXT("Color"), Base[k]);
+			M->SetScalarParameterValue(TEXT("Roughness"), 0.25f);
+			M->SetVectorParameterValue(TEXT("EmissiveColor"), Emit[k]);
+			M->SetScalarParameterValue(TEXT("Glow"), 0.f);
+			LensMats.Add(M);
+		}
+		const int32 Which[10] = { 0, 0, 1, 1, 2, 2, 3, 4, 3, 4 };
+		for (int32 i = 0; i < Lenses.Num(); ++i) Lenses[i]->SetMaterial(0, LensMats[Which[i]]);
+	}
+	WorldToy::ApplyMats(Door, Clay, Dark);
+	Doorway->SetMaterial(0, Dark);
+	Sfx = NewObject<UWorldSfx>(this);
+	SfxAudio->SetSound(Sfx);
+	if (!bKinematic) SfxAudio->Play();
+	{
+		TActorIterator<AWorldDiorama> It(GetWorld());
+		if (It) Diorama = *It;
+	}
+	if (bKinematic)
+	{
+		// town traffic: moved by hand, heard from where it is
+		Box->SetSimulatePhysics(false);
+		Box->SetCollisionObjectType(ECC_WorldDynamic);
+		Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+		EngineAudio->bAllowSpatialization = true;
+		EngineAudio->bOverrideAttenuation = true;
+		EngineAudio->AttenuationOverrides.bAttenuate = true;
+		EngineAudio->AttenuationOverrides.bSpatialize = true;
+		EngineAudio->AttenuationOverrides.AttenuationShapeExtents = FVector(400.f);
+		EngineAudio->AttenuationOverrides.FalloffDistance = 3200.f;
+		Dust->SetVisibility(false);
+		bEngine = true;
+		EngineAudio->Play();
+		SetActorTickEnabled(true);
+		return;
+	}
 	Box->SetMassOverrideInKg(NAME_None, MassKg, true);
 	Box->SetCenterOfMass(FVector(0, 0, -38));          // low, like a toy with a weight in the floor: hard to roll
 	Home = FVector2D(GetActorLocation());
@@ -141,9 +238,17 @@ void AWorldCar::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (Dt <= 0.f) return;
+	if (bKinematic)
+	{
+		TickSound(Dt);
+		TickLights(Dt);
+		return;
+	}
 	Physics(FMath::Min(Dt, 0.05f));
 	TickSound(Dt);
 	TickDust(FMath::Min(Dt, 0.05f));
+	TickLights(Dt);
+	TickDoor(Dt);
 
 	// fell off the table: back home; upside down and slow for 2 s: back on the wheels
 	if (GetActorLocation().Z < -3000.f) PlaceAt(Home, HomeYaw);
@@ -223,11 +328,16 @@ void AWorldCar::Physics(float Dt)
 		const float Cancel = M4 / Dt;                      // force that would stop this wheel's slip in one frame
 
 		// sideways: kill most of the slip, within grip (more than grip = skid)
-		const float FLat = -VLat * Cancel * 0.6f;
+		const bool bLocked = bHandbrake && !bFront;     // v2.5 handbrake: rear wheels locked, they slide
+		float FLat = -VLat * Cancel * (bLocked ? 0.25f : 0.6f);
 
 		// along: drive, brake, or roll out
 		float FLong = 0.f;
-		if (Throttle > 0.1f)
+		if (bLocked)
+		{
+			FLong = -FMath::Sign(VLong) * FMath::Min(BrakeG * 0.8f * M4 * G, FMath::Abs(VLong) * Cancel * 0.5f);
+		}
+		else if (Throttle > 0.1f)
 		{
 			if (VLong < -40.f) FLong = FMath::Min(BrakeG * M4 * G, -VLong * Cancel);
 			else if (VLong < Top) FLong = EngineG * (bFast ? 1.5f : 1.f) * M4 * G * Throttle;
@@ -243,11 +353,24 @@ void AWorldCar::Physics(float Dt)
 			FLong = FMath::Abs(VLong) < 60.f ? -VLong * Cancel * 0.5f : -FMath::Sign(VLong) * 0.08f * M4 * G;
 		}
 		FVector2D F(FLong, FLat);
-		if (F.Size() > FMax) F *= FMax / F.Size();
+		const float FCap = bLocked ? FMax * 0.6f : FMax;
+		if (F.Size() > FCap) F *= FCap / F.Size();
 		// pushed at the wheel centre height, not at the contact: less tipping in hard turns (toy-friendly)
 		Box->AddForceAtLocation(WFwd * F.X + WRight * F.Y, H.ImpactPoint + N * WheelR);
 
 		Spin[i] = FMath::Fmod(Spin[i] + FMath::RadiansToDegrees(VLong * Dt / WheelR), 360.f);
+	}
+
+	// v2.5 brake / reverse lights
+	bBraking = bHandbrake || (Throttle > 0.1f && Speed < -40.f) || (Throttle < -0.1f && Speed > 40.f);
+	bReversing = Throttle < -0.1f && Speed < 40.f;
+
+	// v2.5 in the river or a pond: the water holds the car back hard (it can still crawl out)
+	if (Diorama.IsValid())
+	{
+		const FVector L = GetActorLocation();
+		if (L.Z - BoxZ < Diorama->WaterZ + 20.f && Diorama->IsWater(FVector2D(L)))
+			Box->AddForce(-V * MassKg * 1.6f);
 	}
 
 	// wheels: follow the suspension, roll, front ones steer
@@ -280,7 +403,7 @@ void AWorldCar::TickSound(float Dt)
 	{
 		EngineWave->Rpm = Rpm;
 		EngineWave->Throttle = Thr;
-		EngineWave->Volume = bEngine ? 0.55f : 0.f;
+		EngineWave->Volume = bEngine ? (bKinematic ? 0.4f : 0.55f) : 0.f;
 	}
 	if (!bEngine && EngineAudio && EngineAudio->IsPlaying() && Rpm < 950.f) EngineAudio->Stop();
 }
@@ -324,4 +447,97 @@ void AWorldCar::TickDust(float Dt)
 	}
 	Dust->ClearInstances();
 	if (T.Num() > 0) Dust->AddInstances(T, false, false);
+}
+
+// ---------------------------------------------------------------- v2.5: horn, indicators, lights, door, traffic
+
+void AWorldCar::SetHorn(bool b) { if (Sfx) Sfx->bHorn = b; }
+
+void AWorldCar::ToggleIndicator(int32 Which)
+{
+	Indicator = Indicator == Which ? 0 : Which;
+	BlinkT = 0.f;
+	IndicatorTurn = 0.f;
+	LastYaw = GetActorRotation().Yaw;
+}
+
+void AWorldCar::SwingDoor(float Hold)
+{
+	bDoorOpening = true;
+	DoorHold = Hold;
+	if (bDoorShut && Sfx) Sfx->Play(EWorldSfx::DoorOpen, 0.9f);
+	bDoorShut = false;
+}
+
+void AWorldCar::SetTint(const FLinearColor& C)
+{
+	if (Clay) Clay->SetVectorParameterValue(TEXT("Color"), C);
+}
+
+void AWorldCar::TickDoor(float Dt)
+{
+	if (bDoorOpening && DoorAngle >= 64.f)
+	{
+		DoorHold -= Dt;
+		if (DoorHold <= 0.f) bDoorOpening = false;
+	}
+	DoorAngle = FMath::FInterpConstantTo(DoorAngle, bDoorOpening ? 65.f : 0.f, Dt, bDoorOpening ? 160.f : 220.f);
+	if (!bDoorOpening && !bDoorShut && DoorAngle <= 0.f)
+	{
+		bDoorShut = true;
+		if (Sfx) Sfx->Play(EWorldSfx::DoorClose, 1.f);
+	}
+	Door->SetRelativeRotation(FRotator(0.f, DoorAngle, 0.f));
+	Doorway->SetVisibility(DoorAngle > 3.f);
+}
+
+void AWorldCar::TickLights(float Dt)
+{
+	const float Night = AWorldLighting::NightNow;
+	bHeadOn = bEngine && Night > 0.35f;
+	// glowing lenses must read in daylight too (the day exposure is darker)
+	const float Lit = FMath::Lerp(16.f, 5.f, Night);
+	for (USpotLightComponent* B : HeadBeams) if (B->IsVisible() != bHeadOn) B->SetVisibility(bHeadOn);
+
+	// indicators: 1.5 blinks a second; a turn of more than 50 deg with the wheel back straight cancels left / right
+	if (Indicator != 0)
+	{
+		BlinkT += Dt;
+		const bool bOn = FMath::Fmod(BlinkT, 0.7f) < 0.36f;
+		if (bOn != bBlinkOn && Sfx && !bKinematic) Sfx->Play(bOn ? EWorldSfx::Tick : EWorldSfx::Tock, 0.7f);
+		bBlinkOn = bOn;
+		const float Y = GetActorRotation().Yaw;
+		IndicatorTurn += FMath::FindDeltaAngleDegrees(LastYaw, Y);
+		LastYaw = Y;
+		if (Indicator != 2 && FMath::Abs(IndicatorTurn) > 50.f && FMath::Abs(SteerIn) < 0.2f && FMath::Abs(Steer) < 6.f) { Indicator = 0; bBlinkOn = false; }
+	}
+	else bBlinkOn = false;
+
+	if (LensMats.Num() < 5) return;
+	LensMats[0]->SetScalarParameterValue(TEXT("Glow"), bHeadOn ? Lit * 0.9f : 0.f);
+	LensMats[1]->SetScalarParameterValue(TEXT("Glow"), bBraking && bEngine ? Lit * 1.2f : (bHeadOn ? Lit * 0.3f : 0.f));
+	LensMats[2]->SetScalarParameterValue(TEXT("Glow"), bReversing && bEngine ? Lit : 0.f);
+	const bool bR = bBlinkOn && (Indicator == 1 || Indicator == 2), bL = bBlinkOn && (Indicator == -1 || Indicator == 2);
+	LensMats[3]->SetScalarParameterValue(TEXT("Glow"), bR ? Lit * 1.1f : 0.f);
+	LensMats[4]->SetScalarParameterValue(TEXT("Glow"), bL ? Lit * 1.1f : 0.f);
+}
+
+void AWorldCar::DriveKinematic(const FVector& BoxCentre, const FRotator& Rot, float InSpeed, float InSteer, bool bBrake, float Dt)
+{
+	SetActorLocationAndRotation(BoxCentre, Rot);
+	Speed = InSpeed;
+	Yaw = Rot.Yaw;
+	Steer = InSteer;
+	SteerIn = InSteer / MaxSteer;
+	Throttle = bBrake ? 0.f : (InSpeed > KinSpeed + 1.f ? 0.7f : 0.25f);
+	KinSpeed = InSpeed;
+	bBraking = bBrake;
+	bReversing = false;
+	Grounded = 4;
+	for (int32 i = 0; i < Wheels.Num(); ++i)
+	{
+		Spin[i] = FMath::Fmod(Spin[i] + FMath::RadiansToDegrees(InSpeed * Dt / WheelR), 360.f);
+		Wheels[i]->SetRelativeLocation(WheelPos[i]);
+		Wheels[i]->SetRelativeRotation(FRotator(-Spin[i], i < 2 ? Steer : 0.f, 0.f));
+	}
 }

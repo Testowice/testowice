@@ -64,6 +64,13 @@ void AWorldCameraPawn::ZoomBy(float Factor, const FVector* Toward)
 
 void AWorldCameraPawn::OrbitBy(float DYaw, float DPitch)
 {
+	if (bFirstPerson)
+	{
+		LookYaw += DYaw;
+		if (bFpRelative) LookYaw = FMath::Clamp(LookYaw, -150.f, 150.f);
+		LookPitch = FMath::Clamp(LookPitch + DPitch, -70.f, 60.f);
+		return;
+	}
 	YawGoal += DYaw;
 	PitchGoal = FMath::Clamp(PitchGoal + DPitch, MinPitch, MaxPitch);
 }
@@ -94,12 +101,29 @@ void AWorldCameraPawn::ApplyCamera()
 	const FRotator R(Pitch, Yaw, 0.f);
 	Camera->SetWorldLocationAndRotation(Focus - R.Vector() * Dist, R);
 	Camera->SetFieldOfView(Fov);
+	const bool bFp = bFirstPerson && FpTarget.IsValid();
+	if (bFp)
+	{
+		// v2.5 first person: eyes on the target, no miniature blur
+		const FTransform T = FpTarget->GetActorTransform();
+		if (bFpRelative)
+		{
+			// in the car: the seat follows the body, the look turns with it (but stays level-ish when the car rolls)
+			const FVector Eye = T.TransformPosition(FpOffset);
+			const FRotator CarR = T.Rotator();
+			const FQuat Q = FRotator(CarR.Pitch * 0.8f, CarR.Yaw, CarR.Roll * 0.5f).Quaternion() * FRotator(LookPitch - 6.f, LookYaw, 0.f).Quaternion();
+			Camera->SetWorldLocationAndRotation(Eye, Q.Rotator());
+		}
+		else Camera->SetWorldLocationAndRotation(T.GetLocation() + FpOffset + FRotator(0.f, LookYaw, 0.f).Vector() * 12.f, FRotator(LookPitch, LookYaw, 0.f));
+		Camera->SetFieldOfView(FpFov);
+	}
 
 	FPostProcessSettings& PP = Camera->PostProcessSettings;
-	PP.bOverride_DepthOfFieldFocalDistance = bMiniature;
-	PP.bOverride_DepthOfFieldFstop = bMiniature;
-	PP.bOverride_DepthOfFieldMinFstop = bMiniature;
-	PP.bOverride_DepthOfFieldSensorWidth = bMiniature;
+	const bool bBlur = bMiniature && !bFp;
+	PP.bOverride_DepthOfFieldFocalDistance = bBlur;
+	PP.bOverride_DepthOfFieldFstop = bBlur;
+	PP.bOverride_DepthOfFieldMinFstop = bBlur;
+	PP.bOverride_DepthOfFieldSensorWidth = bBlur;
 	PP.DepthOfFieldFocalDistance = Dist;
 	// a wide sensor + small f-stop makes a far scene look like a small model on a table
 	PP.DepthOfFieldSensorWidth = 144.f;

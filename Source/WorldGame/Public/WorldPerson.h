@@ -39,6 +39,11 @@ public:
 	void SetSelected(bool b);
 	void PlaceAt(const FVector2D& XY, float Yaw);
 	bool IsWalking() const { return bHasTarget || !DirectIn.IsNearlyZero(); }
+	/** v2.5: walk cycle angle (rad, 0..2pi; a foot lands at 0 and pi) for footstep sounds */
+	float GetStepPhase() const { return Phase; }
+	/** v2.5 town walker (moved by AWorldTown; the player never controls it) */
+	bool bNpc = false;
+	void SetTint(const FLinearColor& C);
 
 	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UCapsuleComponent> Capsule;
 	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<USceneComponent> Body;
@@ -71,6 +76,7 @@ private:
 	FVector2D DirectIn = FVector2D::ZeroVector;
 	float Yaw = 0.f, Phase = 0.f, Amp = 0.f, Ground = 0.f, Stuck = 0.f;
 	bool bGroundInit = false;
+	TWeakObjectPtr<class AWorldDiorama> Dio;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Clay;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Dark;
 };
