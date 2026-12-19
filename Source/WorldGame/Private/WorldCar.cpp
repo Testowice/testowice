@@ -11,6 +11,9 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "WorldEngineSound.h"
 #include "WorldSound.h"
+#include "WorldDebris.h"
+#include "KismetProceduralMeshLibrary.h"
+#include "StaticMeshResources.h"
 #include "WorldDiorama.h"
 #include "WorldLighting.h"
 #include "EngineUtils.h"
@@ -63,6 +66,10 @@ AWorldCar::AWorldCar()
 		return C;
 	};
 	BodyMesh = Mesh(TEXT("BodyMesh"), BodyAsset, Body);
+	DentMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("DentMesh"));
+	DentMesh->SetupAttachment(Body);
+	DentMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	DentMesh->SetVisibility(false);
 	for (int32 i = 0; i < 4; ++i)
 	{
 		UStaticMeshComponent* Wh = Mesh(*FString::Printf(TEXT("Wheel%d"), i), WheelAsset, Body);
@@ -129,6 +136,11 @@ AWorldCar::AWorldCar()
 		Cockpit = Mesh(TEXT("Cockpit"), Ck.Object, Body);
 		Shell->SetVisibility(false);
 		Cockpit->SetVisibility(false);
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> Sw(TEXT("/Game/World/Cockpit/SM_KitSteeringWheel.SM_KitSteeringWheel"));
+		SteeringWheel = Mesh(TEXT("SteeringWheel"), Sw.Object, Body);
+		SteeringWheel->SetRelativeLocation(FVector(24.f, -36.f, 99.f));
+		SteeringWheel->SetRelativeRotation(FRotator(25.f, 0.f, 0.f));
+		SteeringWheel->SetVisibility(false);
 	}
 
 	EngineAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("EngineAudio"));
@@ -187,6 +199,7 @@ void AWorldCar::BeginPlay()
 	WorldToy::ApplyMats(Door, Clay, Dark);
 	WorldToy::ApplyMats(Shell, Clay, Dark);
 	WorldToy::ApplyMats(Cockpit, Clay, Dark);
+	WorldToy::ApplyMats(SteeringWheel, Clay, Dark);
 	if (GlassMaterial)
 	{
 		const int32 Gi = Cockpit->GetMaterialIndex(TEXT("Glass"));
@@ -226,6 +239,9 @@ void AWorldCar::BeginPlay()
 	HomeYaw = GetActorRotation().Yaw;
 	Yaw = HomeYaw;
 	for (float& c : Compress) c = SagCm;
+	BuildDentMesh();
+	Box->SetNotifyRigidBodyCollision(true);
+	Box->OnComponentHit.AddDynamic(this, &AWorldCar::OnBoxHit);
 }
 
 void AWorldCar::SetSelected(bool b) { Ring->SetVisibility(b); if (!b) SetInput(0, 0, false); }
@@ -263,6 +279,8 @@ void AWorldCar::Tick(float Dt)
 		return;
 	}
 	Physics(FMath::Min(Dt, 0.05f));
+	LastVel = Box->GetPhysicsLinearVelocity();   // v2.6 speed going into this frame's physics step (hits judge by it)
+	HitCool = FMath::Max(0.f, HitCool - Dt);
 	TickSound(Dt);
 	TickDust(FMath::Min(Dt, 0.05f));
 	TickLights(Dt);
@@ -390,6 +408,9 @@ void AWorldCar::Physics(float Dt)
 		if (L.Z - BoxZ < Diorama->WaterZ + 20.f && Diorama->IsWater(FVector2D(L)))
 			Box->AddForce(-V * MassKg * 1.6f);
 	}
+
+	// v2.5.2 the steering wheel in the cabin turns with the front wheels (top goes right when steering right)
+	if (bInterior) SteeringWheel->SetRelativeRotation(FRotator(25.f, 0.f, Steer * WheelTurnRatio));
 
 	// wheels: follow the suspension, roll, front ones steer
 	for (int32 i = 0; i < Wheels.Num(); ++i)
@@ -565,9 +586,108 @@ void AWorldCar::SetInterior(bool b)
 {
 	if (b == bInterior) return;
 	bInterior = b;
-	BodyMesh->SetVisibility(!b);
+	(Dents.Num() > 0 ? (UPrimitiveComponent*)DentMesh : (UPrimitiveComponent*)BodyMesh)->SetVisibility(!b);
 	Door->SetVisibility(!b);
 	if (b) Doorway->SetVisibility(false);
 	Shell->SetVisibility(b);
 	Cockpit->SetVisibility(b);
+	SteeringWheel->SetVisibility(b);
+}
+
+// ---------------------------------------------------------------- v2.6 dents and breaking things
+
+void AWorldCar::BuildDentMesh()
+{
+	UStaticMesh* M = BodyMesh->GetStaticMesh();
+	if (!M || !M->bAllowCPUAccess) { UE_LOG(LogTemp, Warning, TEXT("WORLDCAR body has no CPU access: no dents")); return; }
+	const int32 NumSec = M->GetNumSections(0);
+	for (int32 s = 0; s < NumSec; ++s)
+	{
+		FDentSection& S = Dents.AddDefaulted_GetRef();
+		UKismetProceduralMeshLibrary::GetSectionFromStaticMesh(M, 0, s, S.Base, S.Tris, S.Normals, S.UV, S.Tangents);
+		S.Now = S.Base;
+		DentMesh->CreateMeshSection(s, S.Now, S.Tris, S.Normals, S.UV, TArray<FColor>(), S.Tangents, false);
+		const FStaticMeshRenderData* Rd = M->GetRenderData();
+		const int32 Mi = Rd && Rd->LODResources.Num() > 0 && Rd->LODResources[0].Sections.IsValidIndex(s) ? Rd->LODResources[0].Sections[s].MaterialIndex : s;
+		DentMesh->SetMaterial(s, BodyMesh->GetMaterial(Mi));
+	}
+	if (Dents.Num() == 0) return;
+	DentMesh->SetRelativeTransform(BodyMesh->GetRelativeTransform());
+	DentMesh->SetCastShadow(true);
+	DentMesh->SetVisibility(!bInterior);
+	BodyMesh->SetVisibility(false);
+}
+
+void AWorldCar::Dent(const FVector& WorldPoint, const FVector& WorldDirIn, float DepthCm, float RadiusCm)
+{
+	if (Dents.Num() == 0 || DepthCm <= 0.f) return;
+	const FTransform T = DentMesh->GetComponentTransform();
+	const FVector P = T.InverseTransformPosition(WorldPoint);
+	const FVector Dir = T.InverseTransformVectorNoScale(WorldDirIn).GetSafeNormal();
+	const float MaxPush = 32.f;   // a toy car crumples a bit, never folds up
+	for (int32 s = 0; s < Dents.Num(); ++s)
+	{
+		FDentSection& S = Dents[s];
+		bool bAny = false;
+		for (int32 i = 0; i < S.Now.Num(); ++i)
+		{
+			// distance measured across the hit direction counts fully, along it half: dents spread over the panel
+			const FVector D = S.Now[i] - P;
+			const float Along = FVector::DotProduct(D, Dir);
+			const float Dd = (D - Dir * Along).Size() + FMath::Abs(Along) * 0.5f;
+			if (Dd >= RadiusCm) continue;
+			const float W = FMath::Square(1.f - Dd / RadiusCm);
+			FVector N = S.Now[i] + Dir * DepthCm * W;
+			// a little crumple noise so it does not look like a smooth press
+			N += FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f)) * DepthCm * W * 0.12f;
+			const FVector Off = (N - S.Base[i]).GetClampedToMaxSize(MaxPush);
+			S.Now[i] = S.Base[i] + Off;
+			bAny = true;
+		}
+		if (bAny) DentMesh->UpdateMeshSection(s, S.Now, S.Normals, S.UV, TArray<FColor>(), S.Tangents);
+	}
+	Damage = FMath::Min(1.f, Damage + DepthCm / 120.f);
+	UE_LOG(LogTemp, Log, TEXT("WORLDCAR dent %.1f cm r %.0f damage %.2f"), DepthCm, RadiusCm, Damage);
+}
+
+void AWorldCar::Repair()
+{
+	for (int32 s = 0; s < Dents.Num(); ++s)
+	{
+		FDentSection& S = Dents[s];
+		S.Now = S.Base;
+		DentMesh->UpdateMeshSection(s, S.Now, S.Normals, S.UV, TArray<FColor>(), S.Tangents);
+	}
+	Damage = 0.f;
+}
+
+void AWorldCar::OnBoxHit(UPrimitiveComponent* HitComp, AActor* Other, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (bKinematic || !OtherComp) return;
+	const FVector N = Hit.ImpactNormal.GetSafeNormal();     // from what we hit toward the car
+	FVector V = LastVel;
+	// another moving thing (a traffic car, a flying piece): what counts is how fast we close on each other
+	if (OtherComp->IsSimulatingPhysics()) V -= OtherComp->GetPhysicsLinearVelocity();
+	const float Closing = -FVector::DotProduct(V, N);
+	if (Closing < 200.f) return;   // below this nothing breaks or bends
+	// ground under the wheels is not a crash: only hits from the side (normal mostly level)
+	if (N.Z > 0.75f) return;
+
+	AWorldDebris* Deb = AWorldDebris::Get(GetWorld());
+	if (Deb && Deb->TryBreak(OtherComp, Hit.Item, Hit.ImpactPoint, LastVel, Closing))
+	{
+		// the prop gave way: the car keeps most of its speed and gets a small knock
+		Box->SetPhysicsLinearVelocity(LastVel * 0.82f);
+		if (Sfx) Sfx->Play(EWorldSfx::Crack, FMath::Clamp(Closing / 1500.f, 0.4f, 1.f));
+		Dent(Hit.ImpactPoint, -N, FMath::Clamp((Closing - DentSpeed) / 220.f, 0.f, 6.f), 45.f);
+		return;
+	}
+	if (Closing < DentSpeed) return;
+	if (HitCool > 0.f) return;
+	HitCool = 0.2f;
+	if (Sfx) Sfx->Play(EWorldSfx::Crash, FMath::Clamp(Closing / 2000.f, 0.25f, 1.f));
+	Dent(Hit.ImpactPoint, -N, FMath::Clamp((Closing - DentSpeed) / 90.f, 0.f, 24.f), FMath::Clamp(30.f + Closing / 50.f, 40.f, 80.f));
+	// a hard hit on a house wall knocks clay off it
+	if (Deb && Closing > 700.f && Other && Other == Diorama.Get() && OtherComp->GetCollisionObjectType() == ECC_WorldStatic && !OtherComp->IsA<UProceduralMeshComponent>())
+		Deb->Chips(OtherComp, Hit.Item, Hit.ImpactPoint, N, LastVel, FMath::Clamp(int32(Closing / 220.f), 2, 12));
 }

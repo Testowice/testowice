@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ProceduralMeshComponent.h"
 #include "WorldCar.generated.h"
 
 class UBoxComponent;
@@ -15,6 +16,7 @@ class UWorldEngineSound;
 class UWorldSfx;
 class USpotLightComponent;
 class AWorldDiorama;
+class UProceduralMeshComponent;
 
 /**
  * Toy car in white clay (model from tools/v2_toys_blender.py) on real rigid-body physics (v2.1):
@@ -64,6 +66,14 @@ public:
 	void SetTint(const FLinearColor& C);
 	/** v2.5.1 first person in the car: the body without the cabin + the cabin seen from inside (dashboard, wheel, pillars, glass) */
 	void SetInterior(bool b);
+	/** v2.6 dents: straighten the body again (G) */
+	void Repair();
+	/** 0..1 how bent the body is (HUD) */
+	float GetDamage() const { return Damage; }
+	/** v2.6 the dentable copy of the body (player car only; the static body is hidden) */
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UProceduralMeshComponent> DentMesh;
+	/** impact speed (cm/s) along the hit normal below which nothing breaks or bends */
+	UPROPERTY(EditAnywhere, Category = "World|Car") float DentSpeed = 250.f;
 	/**
 	 * v2.5 town traffic: a car moved by AWorldTown (no physics; it still has lights, wheels and engine sound).
 	 * Set before BeginPlay (SpawnActorDeferred).
@@ -88,6 +98,9 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Doorway;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Shell;
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> Cockpit;
+	/** v2.5.2 steering wheel of the inside view: turns WheelTurnRatio x the front wheels' angle */
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> SteeringWheel;
+	UPROPERTY(EditAnywhere, Category = "World|Car") float WheelTurnRatio = 4.f;
 	UPROPERTY(EditAnywhere, Category = "World|Car") TObjectPtr<UMaterialInterface> GlassMaterial;
 	/** dust puffs from the wheels: clay balls that grow, drift up and shrink away (world space) */
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UInstancedStaticMeshComponent> Dust;
@@ -151,6 +164,15 @@ private:
 	float DoorAngle = 0.f, DoorHold = 0.f;
 	bool bDoorOpening = false, bDoorShut = true;
 	bool bInterior = false;
+	// v2.6 destruction
+	struct FDentSection { TArray<FVector> Base, Now; TArray<FVector> Normals; TArray<FVector2D> UV; TArray<int32> Tris; TArray<FProcMeshTangent> Tangents; };
+	TArray<FDentSection> Dents;
+	FVector LastVel = FVector::ZeroVector;
+	float HitCool = 0.f;
+	float Damage = 0.f;
+	void BuildDentMesh();
+	void Dent(const FVector& WorldPoint, const FVector& WorldDirIn, float DepthCm, float RadiusCm);
+	UFUNCTION() void OnBoxHit(UPrimitiveComponent* HitComp, AActor* Other, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 	float KinSpeed = 0.f;
 	TWeakObjectPtr<AWorldDiorama> Diorama;
 	UPROPERTY(Transient) TObjectPtr<UWorldSfx> Sfx;

@@ -114,7 +114,7 @@ void AWorldHUD::DrawHUD()
 	const TCHAR* CarL[] = {
 		TEXT("WORLD  v2.5  IN THE CAR  (H hides this)"),
 		TEXT("W / S  gas, brake, reverse     A / D  steer     Shift  faster     Space  handbrake     B  horn"),
-		TEXT("Z / C  indicator left / right     X  hazard lights     Tab  get out     Backspace  back on the wheels"),
+		TEXT("Z / C  indicator left / right     X  hazard lights     Tab  get out     Backspace  back on the wheels     G  repair dents"),
 		TEXT("V  first / third person     RMB drag  look / orbit     wheel  zoom     Home  reset view     N  +12 hours     M  minimap"),
 	};
 	const TCHAR* PersonL[] = {
@@ -146,7 +146,7 @@ void AWorldHUD::DrawHUD()
 	if (C)
 	{
 		FString S = FString::Printf(TEXT("%s   dist %.0f m  yaw %.0f  pitch %.0f  miniature %s%s"), *Clock, C->Dist / 100.f, FMath::Fmod(C->Yaw + 3600.f, 360.f), C->Pitch, C->bMiniature ? TEXT("on") : TEXT("off"), C->bFirstPerson ? TEXT("   first person") : TEXT(""));
-		if (PC->Mode == EWorldMode::Car && PC->GetCar()) { const AWorldCar* Cr = PC->GetCar(); S += FString::Printf(TEXT("   car %.0f km/h  gear %d  wheels down %d%s%s%s"), FMath::Abs(Cr->GetSpeedKmh()), Cr->GetGear() + 1, Cr->WheelsOnGround(), Cr->GetHandbrake() ? TEXT("  HANDBRAKE") : TEXT(""), Cr->GetIndicator() == -1 ? TEXT("  <-") : Cr->GetIndicator() == 1 ? TEXT("  ->") : Cr->GetIndicator() == 2 ? TEXT("  <->") : TEXT(""), Cr->HeadlightsOn() ? TEXT("  lights") : TEXT("")); }
+		if (PC->Mode == EWorldMode::Car && PC->GetCar()) { const AWorldCar* Cr = PC->GetCar(); S += FString::Printf(TEXT("   car %.0f km/h  gear %d  wheels down %d%s%s%s"), FMath::Abs(Cr->GetSpeedKmh()), Cr->GetGear() + 1, Cr->WheelsOnGround(), Cr->GetHandbrake() ? TEXT("  HANDBRAKE") : TEXT(""), Cr->GetIndicator() == -1 ? TEXT("  <-") : Cr->GetIndicator() == 1 ? TEXT("  ->") : Cr->GetIndicator() == 2 ? TEXT("  <->") : TEXT(""), Cr->HeadlightsOn() ? TEXT("  lights") : TEXT("")); if (Cr->GetDamage() > 0.01f) S += FString::Printf(TEXT("  dents %.0f%%"), Cr->GetDamage() * 100.f); }
 		Canvas->SetDrawColor(FColor(230, 230, 230));
 		Canvas->DrawText(F, S, 16.f, Y + 4.f);
 	}

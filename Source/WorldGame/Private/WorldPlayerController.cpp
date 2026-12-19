@@ -10,6 +10,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -76,6 +77,7 @@ void AWorldPlayerController::SetupInputComponent()
 	Bind(EKeys::LeftMouseButton, IE_Pressed, [this]() { Click(); });
 	Bind(EKeys::Tab, IE_Pressed, [this]() { ToggleCar(); });   // v2.4: Tab in / out (was Space)
 	Bind(EKeys::BackSpace, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ResetUpright(); });
+	Bind(EKeys::G, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->Repair(); });   // v2.6 straighten the dents
 	Bind(EKeys::V, IE_Pressed, [this]() { ToggleView(); });   // v2.5: first / third person (chase is always on)
 	// v2.5 car keys: Space handbrake (held), B horn (held), Z / C indicators left / right, X hazard lights; N = 12 hours on
 	Bind(EKeys::SpaceBar, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->SetHandbrake(true); });
@@ -225,6 +227,31 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			{
 				TArray<FString> P; S.ParseIntoArray(P, TEXT(","));
 				if (P.Num() >= 2) { bTestDrive = true; TestThrottle = FCString::Atof(*P[0]); TestSteer = FCString::Atof(*P[1]); }
+			}
+			// v2.6 crash test: -world_crash=Lamp|Fence|Bench|Porch|Railing|Wall puts the car 14 m in front of the nearest one, flat out at it
+			if (FParse::Value(FCommandLine::Get(), TEXT("-world_crash="), S, false) && Car.IsValid())
+			{
+				TActorIterator<AWorldDiorama> Di(GetWorld());
+				UInstancedStaticMeshComponent* Ism = Di ? (S == TEXT("Wall") ? Di->Cubes.Get() : Di->KitByName(S)) : nullptr;
+				const FVector From = Car->GetActorLocation();
+				float Best = 1e12f; FTransform Bt;
+				for (int32 i = 0; Ism && i < Ism->GetInstanceCount(); ++i)
+				{
+					FTransform Ti; Ism->GetInstanceTransform(i, Ti, true);
+					if (S == TEXT("Wall") && (Ti.GetScale3D().Z < 2.5f || Ti.GetScale3D().X < 5.f || Ti.GetScale3D().Z > 8.f || FMath::Abs(Ti.GetRotation().Rotator().Roll) > 5.f || Ti.GetLocation().Z - Ti.GetScale3D().Z * 50.f > 250.f)) continue;
+					const float Dd = FVector::DistSquared2D(Ti.GetLocation(), From);
+					if (Dd < Best) { Best = Dd; Bt = Ti; }
+				}
+				if (Best < 1e12f)
+				{
+					FVector Ax = Bt.GetRotation().GetAxisX(); Ax.Z = 0; Ax.Normalize();
+					const float Back = (S == TEXT("Wall") ? Bt.GetScale3D().X * 50.f : 0.f) + 1400.f;
+					const FVector2D St(Bt.GetLocation() + Ax * Back);
+					Car->PlaceAt(St, (-Ax).Rotation().Yaw);
+					if (UPrimitiveComponent* Rb = Cast<UPrimitiveComponent>(Car->GetRootComponent())) Rb->SetPhysicsLinearVelocity(-Ax * 1100.f);   // already at 40 km/h
+					bTestDrive = true; TestThrottle = 1.f; TestSteer = 0.f;
+					UE_LOG(LogTemp, Log, TEXT("WORLDTEST crash %s at %s from %s"), *S, *Bt.GetLocation().ToString(), *St.ToString());
+				}
 			}
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_walkto="), S, false) && Person.IsValid())
 			{

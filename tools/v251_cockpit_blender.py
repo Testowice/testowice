@@ -3,9 +3,10 @@
 Two meshes in the toy car's own coordinates (X forward, ground z=0, same as ToyCarBody from v2_toys_blender.py):
   KitCarShell  the car body without the cabin: bonnet, boot, wings, bumpers, lamps, and a HOLLOW middle (floor + sides)
                so you can sit in it. Slots Clay, Dark.
-  KitCockpit   the cabin seen from inside: roof, A/B/C pillars, windscreen frame, dashboard with dials, steering wheel,
+  KitCockpit   the cabin seen from inside: roof, A/B/C pillars, windscreen frame, dashboard with dials, steering column,
                seats, door trims, mirror, and glass panes (windscreen, side and rear windows). Slots Clay, Dark, Glass.
-The game shows these two instead of ToyCarBody + door only in the first-person view in the car.
+  KitSteeringWheel (v2.5.2) wheel + spokes, centre at the origin, axis X; the game places it at (24, -36, 99) cm, pitch 25, roll = steer.
+The game shows these instead of ToyCarBody + door only in the first-person view in the car.
 glTF: UE y = -Blender y; the driver sits on UE -y (left) = Blender +y."""
 import sys
 import math
@@ -185,15 +186,8 @@ c.append(box("radio", 0.36, -0.02, 0.92, 0.04, 0.22, 0.08, m="Dark"))
 c.append(box("glovebox", 0.355, -0.38, 0.95, 0.02, 0.36, 0.10))
 # steering wheel on the driver's side (Blender +y), column, three spokes
 wc = Vector((0.24, 0.36, 0.99))
-c.append(torus("wheel", wc, 0.17, 0.02, 25.0))
-c.append(beam("column", wc, (0.45, 0.36, 0.86), 0.05))
-ax = Vector((math.cos(math.radians(25)), 0, -math.sin(math.radians(25))))   # wheel axis (toward the dash)
-up = Vector((math.sin(math.radians(25)), 0, math.cos(math.radians(25))))
-side = Vector((0, 1, 0))
-for a in (90, 210, 330):
-    d = up * math.sin(math.radians(a)) + side * math.cos(math.radians(a))
-    c.append(beam("spoke", wc, wc + d * 0.16, 0.022, 0.018, m="Dark"))
-c.append(box("hub", wc.x + 0.01, wc.y, wc.z, 0.03, 0.08, 0.08, m="Dark"))
+# the wheel itself is its own mesh (KitSteeringWheel, below) so the game can turn it; here only the column
+c.append(beam("column", wc + Vector((0.04, 0, -0.02)), (0.45, 0.36, 0.86), 0.05))
 # mirror, gear lever, rear bench
 c.append(box("mirror", 0.26, 0, 1.48, 0.03, 0.17, 0.05, m="Dark", bevel=0.01))
 c.append(beam("mirrorstem", (0.26, 0, 1.51), (0.28, 0, 1.55), 0.02))
@@ -203,6 +197,14 @@ c.append(box("tunnel", 0.05, 0, 0.55, 0.9, 0.22, 0.12))
 c.append(box("bench", -1.00, 0, 0.62, 0.45, 1.30, 0.14, bevel=0.04))
 c.append(beam("benchback", (-1.20, -0.65, 0.95), (-1.20, 0.65, 0.95), 0.12, 0.55))
 join("KitCockpit", c)
+
+# ---------------- steering wheel: centre at the origin, axis along X (the game tilts it 25 deg and turns it) ----------------
+w = [torus("wheel", Vector((0, 0, 0)), 0.17, 0.02, 0.0)]
+for a in (90, 210, 330):
+    d = Vector((0, math.cos(math.radians(a)), math.sin(math.radians(a))))
+    w.append(beam("spoke", Vector((0, 0, 0)), d * 0.16, 0.022, 0.018, m="Dark"))
+w.append(box("hub", 0.01, 0, 0, 0.03, 0.08, 0.08, m="Dark"))
+join("KitSteeringWheel", w)
 
 for ob in bpy.context.scene.objects:
     ob.location = (0, 0, 0)

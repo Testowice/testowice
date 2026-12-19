@@ -99,6 +99,11 @@ public:
 	TArray<FVector> LampHeads;
 	/** river water level (world Z) */
 	float WaterZ = -70.f;
+	/** v2.6 destruction: which kit ISM (or INDEX_NONE), its name ("Fence", "Lamp"...), and a broken instance (a lamp stops lighting) */
+	int32 KitIndexOf(const UPrimitiveComponent* C) const { for (int32 k = 0; k < Kit.Num(); ++k) if ((const UPrimitiveComponent*)Kit[k].Get() == C) return k; return INDEX_NONE; }
+	FString KitNameOf(int32 K) const;
+	UInstancedStaticMeshComponent* KitByName(const FString& Name) const;
+	void OnKitBroken(int32 K, int32 Item);
 
 	/** Land height (world Z) at a world XY: ground, river bed, pond bowls (not roads, not bridges). */
 	float TerrainZ(const FVector2D& P) const;

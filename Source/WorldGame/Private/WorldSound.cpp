@@ -78,6 +78,25 @@ int32 UWorldSfx::OnGeneratePCMAudio(TArray<uint8>& OutAudio, int32 NumSamples)
 				if (T > 0.012f) Y += V.Hp * Ex(T - 0.012f, 0.004f) * 0.6f;                        // latch catches
 				break;
 			}
+			case EWorldSfx::Crash:
+			{
+				// v2.6 a dull body thump, then rattly metal-ish noise ringing out
+				V.Lp += (N - V.Lp) * 0.08f;
+				V.Hp += ((N - V.Lp) - V.Hp) * 0.35f;
+				Y = FMath::Sin(2.f * PI * (58.f - 20.f * T) * T) * Ex(T, 0.09f) * 1.1f + V.Lp * Ex(T, 0.05f) * 1.6f;
+				Y += V.Hp * Ex(T, 0.11f) * (0.5f + 0.5f * FMath::Sin(2.f * PI * 37.f * T)) * 0.7f;
+				Y = FMath::Tanh(Y * 1.4f);
+				break;
+			}
+			case EWorldSfx::Crack:
+			{
+				// v2.6 dry clay / wood snapping: a few sharp clicks over a short crumbly noise
+				V.Hp += ((N - V.Lp) - V.Hp) * 0.6f;
+				V.Lp += (N - V.Lp) * 0.3f;
+				const float Clicks = (T < 0.004f || (T > 0.021f && T < 0.024f) || (T > 0.047f && T < 0.049f)) ? 1.f : 0.f;
+				Y = V.Hp * Clicks * 1.2f + V.Lp * Ex(T, 0.07f) * 0.8f + FMath::Sin(2.f * PI * 140.f * T) * Ex(T, 0.03f) * 0.4f;
+				break;
+			}
 			case EWorldSfx::Tick:
 			case EWorldSfx::Tock:
 			{

@@ -7,6 +7,7 @@
 #include "WorldCar.h"
 #include "WorldPerson.h"
 #include "WorldTown.h"
+#include "WorldDebris.h"
 #include "EngineUtils.h"
 #include "WorldToyKit.h"
 #include "Engine/World.h"
@@ -55,4 +56,5 @@ void AWorldGameMode::StartPlay()
 	}
 	// v2.5: traffic and walkers (after the player's car and figure)
 	if (!TActorIterator<AWorldTown>(W) && !FParse::Param(FCommandLine::Get(), TEXT("world_notown"))) W->SpawnActor<AWorldTown>();
+	if (!TActorIterator<AWorldDebris>(W)) W->SpawnActor<AWorldDebris>();   // v2.6 broken props and chips
 }

@@ -7,7 +7,7 @@
 #include "WorldSound.generated.h"
 
 /** one-shot sounds of the player (v2.5, all made in code) */
-enum class EWorldSfx : uint8 { StepSoft, StepHard, DoorOpen, DoorClose, Tick, Tock };
+enum class EWorldSfx : uint8 { StepSoft, StepHard, DoorOpen, DoorClose, Tick, Tock, Crash, Crack };   // v2.6 Crash (car hits), Crack (a prop breaks)
 
 /**
  * The player's short sounds, made in code (v2.5): footsteps on grass / hard ground, car door open / shut,

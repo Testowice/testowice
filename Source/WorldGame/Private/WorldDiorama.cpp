@@ -119,8 +119,8 @@ AWorldDiorama::AWorldDiorama()
 		const FString Path = FString::Printf(TEXT("/Game/World/Kit/SM_Kit%s.SM_Kit%s"), KitNames[k], KitNames[k]);
 		ConstructorHelpers::FObjectFinder<UStaticMesh> F(*Path);
 		KitMeshes.Add(F.Object);
-		// windows, doors and porches sit on the walls: no collision of their own (the walls block)
-		const bool bCollide = k != KWindow && k != KDoor && k != KPorch;
+		// windows and doors sit on the walls: no collision of their own (the walls block); v2.6: porches collide (they break)
+		const bool bCollide = k != KWindow && k != KDoor;
 		Kit.Add(Make(*FString::Printf(TEXT("Kit%s"), KitNames[k]), F.Object, bCollide));
 	}
 
@@ -1024,4 +1024,20 @@ bool AWorldDiorama::FindPath(const FVector2D& From, const FVector2D& To, float R
 		A = B;
 	}
 	return true;
+}
+
+// ---------------------------------------------------------------- v2.6 destruction
+
+FString AWorldDiorama::KitNameOf(int32 K) const { return K >= 0 && K < KNum ? FString(KitNames[K]) : FString(); }
+
+void AWorldDiorama::OnKitBroken(int32 K, int32 Item)
+{
+	// lamps were put in the same order as LampHeads: a broken lamp gives no more light at night
+	if (K == KLamp && LampHeads.IsValidIndex(Item)) LampHeads[Item] = FVector(0, 0, -100000.f);
+}
+
+UInstancedStaticMeshComponent* AWorldDiorama::KitByName(const FString& Name) const
+{
+	for (int32 k = 0; k < Kit.Num(); ++k) if (KitNameOf(k) == Name) return Kit[k];
+	return nullptr;
 }
