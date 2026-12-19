@@ -205,7 +205,12 @@ void AWorldTown::TickCars(float Dt)
 {
 	// things cars stop for: all cars (traffic and the player's), people who are not inside a car
 	TArray<FVector2D> CarsAt, PeopleAt;
-	for (TActorIterator<AWorldCar> It(GetWorld()); It; ++It) CarsAt.Add(FVector2D(It->GetActorLocation()));
+	FVector2D PlayerAt(1e9f, 1e9f);
+	for (TActorIterator<AWorldCar> It(GetWorld()); It; ++It)
+	{
+		if (It->bKinematic) CarsAt.Add(FVector2D(It->GetActorLocation()));
+		else PlayerAt = FVector2D(It->GetActorLocation());
+	}
 	for (TActorIterator<AWorldPerson> It(GetWorld()); It; ++It) if (!It->IsInCar()) PeopleAt.Add(FVector2D(It->GetActorLocation()));
 
 	for (FCar& C : Cars)
@@ -221,6 +226,15 @@ void AWorldTown::TickCars(float Dt)
 		if (bJunction) Want = FVector2D::DotProduct((C.Pieces[0].P2 - C.Pieces[0].P1).GetSafeNormal(), (C.Pieces[0].P1 - C.Pieces[0].P0).GetSafeNormal()) > 0.9f ? Cruise * 0.8f : TurnSpeed;
 		if (!bJunction && C.Turn != 0 && Left < 1600.f) Want = FMath::Lerp(TurnSpeed, Cruise, Left / 1600.f);
 
+		// v2.8 rammed by the player: stands with hazard lights for a while
+		C.HonkCool -= Dt;
+		if (A->Rammed > 0.f)
+		{
+			A->Rammed -= Dt;
+			Want = 0.f;
+			if (A->GetIndicator() != 2) A->SetIndicator(2);
+			if (A->Rammed <= 0.f) A->SetIndicator(0);
+		}
 		// something in front: slow down, stop 6 m before it (cars) / 4 m (people)
 		if (C.Ghost <= 0.f)
 		{
@@ -233,6 +247,12 @@ void AWorldTown::TickCars(float Dt)
 				Want = FMath::Min(Want, FMath::Max(0.f, (Along - Keep) * 1.3f));
 			};
 			for (const FVector2D& O : CarsAt) if (FVector2D::DistSquared(O, C.Pos) > 100.f) Check(O, 240.f, 620.f);
+			// v2.8 the player's car: same rule, but this one is honked at when it blocks the way
+			const float Before = Want;
+			Check(PlayerAt, 260.f, 620.f);
+			const bool bByPlayer = Want < Before - 1.f && Want < 30.f;
+			C.PlayerBlock = bByPlayer ? C.PlayerBlock + Dt : 0.f;
+			if (C.PlayerBlock > 1.5f && C.HonkCool <= 0.f) { A->Honk(0.45f); C.HonkCool = 4.f + R.FRandRange(0.f, 2.f); }
 			for (const FVector2D& O : PeopleAt) Check(O, 300.f, 420.f);
 		}
 		else C.Ghost -= Dt;
@@ -241,7 +261,7 @@ void AWorldTown::TickCars(float Dt)
 		C.Speed = FMath::FInterpConstantTo(C.Speed, Want, Dt, bBrake ? 1100.f : 320.f);
 		// waiting too long (everyone waits for everyone at a junction): drive on through for a moment
 		C.Wait = C.Speed < 20.f ? C.Wait + Dt : 0.f;
-		if (C.Wait > 5.f + (&C - Cars.GetData()) * 0.4f) { C.Ghost = 2.5f; C.Wait = 0.f; }
+		if (C.Wait > 5.f + (&C - Cars.GetData()) * 0.4f && C.PlayerBlock <= 0.f && A->Rammed <= 0.f) { C.Ghost = 2.5f; C.Wait = 0.f; }
 
 		// move along the curves
 		float Step = C.Speed * Dt;
@@ -275,17 +295,37 @@ void AWorldTown::TickCars(float Dt)
 		// blink before a turn and through it
 		const int32 Ind = (!bJunction && C.Turn != 0 && Left < 2600.f) ? C.Turn : 0;
 		const int32 IndNow = bJunction ? A->GetIndicator() : Ind;
-		if (A->GetIndicator() != IndNow) A->SetIndicator(IndNow);
+		if (A->Rammed <= 0.f && A->GetIndicator() != IndNow) A->SetIndicator(IndNow);
 	}
 }
 
 void AWorldTown::TickWalkers(float Dt)
 {
+	// v2.8 the player's car: people jump out of its way, and step aside when it honks behind them
+	const AWorldCar* Pc = nullptr;
+	for (TActorIterator<AWorldCar> It(GetWorld()); It; ++It) if (!It->bKinematic) { Pc = *It; break; }
+	const FVector2D PcAt = Pc ? FVector2D(Pc->GetActorLocation()) : FVector2D(1e9f, 1e9f);
+	const FVector2D PcVel = Pc ? FVector2D(Pc->GetVelocity()) : FVector2D::ZeroVector;
+	const float PcSpeed = PcVel.Size();
+	const FVector2D PcDir = PcSpeed > 1.f ? PcVel / PcSpeed : (Pc ? FVector2D(Pc->GetActorForwardVector()) : FVector2D(1, 0));
+	const bool bHorn = Pc && Pc->GetHorn();
 	for (FWalker& Wk : Walkers)
 	{
 		AWorldPerson* P = Wk.Actor.Get();
 		if (!P) continue;
 		const FVector2D At(P->GetActorLocation());
+		static const bool bNoDodge = FParse::Param(FCommandLine::Get(), TEXT("world_nododge"));   // test: walkers never jump aside
+		if (Pc && !bNoDodge && !P->IsBusy() && FVector2D::DistSquared(At, PcAt) < 2500.f * 2500.f)
+		{
+			const FVector2D Rel = At - PcAt;
+			const float Along = FVector2D::DotProduct(Rel, PcDir), Side = FVector2D::CrossProduct(PcDir, Rel);
+			const FVector2D Away = FVector2D(-PcDir.Y, PcDir.X) * (Side >= 0.f ? 1.f : -1.f);
+			// coming at them: less than ~1.4 s away and within the car's width (+ a step): jump aside (90% manage)
+			if (PcSpeed > 280.f && Along > 0.f && Along < PcSpeed * 1.4f + 250.f && FMath::Abs(Side) < 230.f && R.FRand() < 0.9f) P->Dodge(Away, 0.9f);
+			// the horn: anyone ahead within 20 m steps off its line
+			else if (bHorn && Along > 0.f && Along < 2000.f && FMath::Abs(Side) < 400.f) P->Dodge(Away, 1.3f);
+		}
+		if (P->IsBusy()) { Wk.Stuck = 0.f; continue; }
 		const float Dist = FVector2D::Distance(At, Wk.Goal);
 		if (Dist < 60.f) { NextCorner(Wk); continue; }
 		P->SetDirectInput((Wk.Goal - At).GetSafeNormal(), false);

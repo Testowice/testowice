@@ -44,6 +44,12 @@ public:
 	/** v2.5 town walker (moved by AWorldTown; the player never controls it) */
 	bool bNpc = false;
 	void SetTint(const FLinearColor& C);
+	/** v2.8 reactions: knocked over by a car (falls, lies, gets up; the car passes) */
+	void Knock(const FVector& CarVel);
+	/** v2.8 jump out of the way: runs that way for Seconds */
+	void Dodge(const FVector2D& Away, float Seconds);
+	bool IsBusy() const { return KnockT > 0.f || DodgeT > 0.f; }
+	bool IsKnocked() const { return KnockT > 0.f; }
 
 	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<UCapsuleComponent> Capsule;
 	UPROPERTY(VisibleAnywhere, Category = "World|Person") TObjectPtr<USceneComponent> Body;
@@ -76,6 +82,9 @@ private:
 	FVector2D DirectIn = FVector2D::ZeroVector;
 	float Yaw = 0.f, Phase = 0.f, Amp = 0.f, Ground = 0.f, Stuck = 0.f;
 	bool bGroundInit = false;
+	float KnockT = 0.f, DodgeT = 0.f, FallYaw = 0.f;
+	FVector KnockVel = FVector::ZeroVector;
+	FVector2D DodgeDir = FVector2D::ZeroVector;
 	TWeakObjectPtr<class AWorldDiorama> Dio;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Clay;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Dark;

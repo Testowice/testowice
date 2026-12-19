@@ -228,6 +228,22 @@ void AWorldPlayerController::PlayerTick(float Dt)
 				TArray<FString> P; S.ParseIntoArray(P, TEXT(","));
 				if (P.Num() >= 2) { bTestDrive = true; TestThrottle = FCString::Atof(*P[0]); TestSteer = FCString::Atof(*P[1]); }
 			}
+			// v2.8 test: -world_crash=Walker drives at the nearest town walker (it should jump aside, or get knocked over)
+			if (FParse::Value(FCommandLine::Get(), TEXT("-world_crash="), S, false) && S == TEXT("Walker") && Car.IsValid())
+			{
+				AWorldPerson* Best = nullptr; float Bd = 1e12f;
+				for (TActorIterator<AWorldPerson> It(GetWorld()); It; ++It)
+					if (It->bNpc) { const float Dd = FVector::DistSquared2D(It->GetActorLocation(), Car->GetActorLocation()); if (Dd < Bd) { Bd = Dd; Best = *It; } }
+				if (Best)
+				{
+					const FVector2D W(Best->GetActorLocation());
+					const FVector2D Fw(Best->GetActorForwardVector());   // toward it along its own way (the pavement)
+					Car->PlaceAt(W + Fw * 1400.f, FMath::RadiansToDegrees(FMath::Atan2(-Fw.Y, -Fw.X)));
+					if (UPrimitiveComponent* Rb = Cast<UPrimitiveComponent>(Car->GetRootComponent())) Rb->SetPhysicsLinearVelocity(FVector(-Fw * 900.f, 0.f));
+					bTestDrive = true; TestThrottle = 1.f; TestSteer = 0.f;
+					UE_LOG(LogTemp, Log, TEXT("WORLDTEST crash Walker at %s"), *W.ToString());
+				}
+			}
 			// v2.6 crash test: -world_crash=Lamp|Fence|Bench|Porch|Railing|Wall puts the car 14 m in front of the nearest one, flat out at it
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_crash="), S, false) && Car.IsValid())
 			{

@@ -46,6 +46,7 @@ private:
 		float Speed = 0.f, Wait = 0.f, Ghost = 0.f;
 		FVector2D Pos = FVector2D::ZeroVector, Dir = FVector2D(1, 0);
 		bool bInJunction = false;
+		float PlayerBlock = 0.f, HonkCool = 0.f;   // v2.8 waiting behind the player's car: honks
 	};
 	struct FWalker
 	{

@@ -133,8 +133,34 @@ void AWorldPerson::Tick(float Dt)
 	Super::Tick(Dt);
 	Dt = FMath::Min(Dt, 0.05f);
 
+	// v2.8 knocked over: slide with the hit, fall flat, lie, get up
+	if (KnockT > 0.f)
+	{
+		KnockT -= Dt;
+		const float T = 3.2f - KnockT;   // time since the hit
+		KnockVel *= FMath::Max(0.f, 1.f - 4.f * Dt);
+		WorldToy::MoveSlide(this, KnockVel * Dt);
+		const float Fall = T < 0.3f ? T / 0.3f : KnockT < 0.6f ? FMath::Max(0.f, KnockT / 0.6f) : 1.f;
+		FVector L = GetActorLocation();
+		const float G = WorldToy::GroundZ(GetWorld(), FVector2D(L), L.Z, Ground, this);
+		Ground = FMath::FInterpTo(Ground, G, Dt, 16.f);
+		L.Z = Ground + CapZ;
+		SetActorLocation(L);
+		SetActorRotation(FRotator(0, FallYaw, 0));
+		// lying: the body tips over its feet onto its back (pitch -85), arms and legs spread
+		Body->SetRelativeRotation(FRotator(-85.f * Fall, 0, 0));
+		Body->SetRelativeLocation(FVector(0, 0, -CapZ + 8.f * Fall));
+		ArmL->SetRelativeRotation(FRotator(0, 0, -60.f * Fall));
+		ArmR->SetRelativeRotation(FRotator(0, 0, 60.f * Fall));
+		LegL->SetRelativeRotation(FRotator(0, 0, -12.f * Fall));
+		LegR->SetRelativeRotation(FRotator(0, 0, 12.f * Fall));
+		if (KnockT <= 0.f) Capsule->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+		return;
+	}
 	// where to go this frame
 	FVector2D Want = DirectIn;
+	bool bRunNow = bRun;
+	if (DodgeT > 0.f) { DodgeT -= Dt; Want = DodgeDir; bRunNow = true; }
 	if (bHasTarget)
 	{
 		// next corner of the route; a corner counts as reached a bit earlier than the end (smoother turns)
@@ -144,7 +170,7 @@ void AWorldPerson::Tick(float Dt)
 		else Want = To.GetSafeNormal();
 	}
 	const bool bMove = !Want.IsNearlyZero();
-	const float Spd = bRun ? RunSpeed : WalkSpeed;
+	const float Spd = bRunNow ? RunSpeed : WalkSpeed;
 	float Moved = 0.f;
 	if (bMove)
 	{
@@ -193,7 +219,7 @@ void AWorldPerson::Tick(float Dt)
 	Amp = FMath::FInterpTo(Amp, Moved > 0.f ? 1.f : 0.f, Dt, 8.f);
 	Phase = FMath::Fmod(Phase + Moved / Stride * 2.f * PI, 2.f * PI);
 	const float S = FMath::Sin(Phase) * Amp;
-	const float Swing = bRun ? 42.f : 30.f;
+	const float Swing = bRunNow ? 42.f : 30.f;
 	LegL->SetRelativeRotation(FRotator(S * Swing, 0, 0));
 	LegR->SetRelativeRotation(FRotator(-S * Swing, 0, 0));
 	ArmL->SetRelativeRotation(FRotator(-S * Swing * 0.85f, 0, -4.f));
@@ -201,5 +227,27 @@ void AWorldPerson::Tick(float Dt)
 	// bob twice per cycle, lean forward a little when running
 	const float Bob = FMath::Abs(FMath::Sin(Phase)) * 6.f * Amp;
 	Body->SetRelativeLocation(FVector(0, 0, -CapZ + Bob));
-	Body->SetRelativeRotation(FRotator(-(bRun ? 8.f : 3.f) * Amp, 0, 0));
+	Body->SetRelativeRotation(FRotator(-(bRunNow ? 8.f : 3.f) * Amp, 0, 0));
+}
+
+// ---------------------------------------------------------------- v2.8 reactions
+
+void AWorldPerson::Knock(const FVector& CarVel)
+{
+	if (KnockT > 0.f || bInCar) return;
+	KnockT = 3.2f;
+	UE_LOG(LogTemp, Log, TEXT("WORLDPERSON knocked at %.0f km/h"), CarVel.Size() * 0.036f);
+	DodgeT = 0.f;
+	KnockVel = FVector(CarVel.X, CarVel.Y, 0.f) * 0.6f;
+	// falls backward, away from the car: the back points along the car's travel
+	FallYaw = FMath::RadiansToDegrees(FMath::Atan2(-CarVel.Y, -CarVel.X));
+	Capsule->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);   // the car drives on (over the toy)
+}
+
+void AWorldPerson::Dodge(const FVector2D& Away, float Seconds)
+{
+	if (KnockT > 0.f || bInCar || Away.IsNearlyZero()) return;
+	DodgeDir = Away.GetSafeNormal();
+	if (DodgeT <= 0.f) UE_LOG(LogTemp, Log, TEXT("WORLDPERSON dodge %.1f s"), Seconds);
+	DodgeT = Seconds;
 }

@@ -55,6 +55,11 @@ public:
 	void SetHandbrake(bool b) { bHandbrake = b; }
 	bool GetHandbrake() const { return bHandbrake; }
 	void SetHorn(bool b);
+	bool GetHorn() const;
+	/** v2.8 traffic car: a short honk (spatial sound), e.g. when the player blocks it */
+	void Honk(float Seconds);
+	/** v2.8 a traffic car the player rammed: AWorldTown stops it with hazard lights for a while */
+	float Rammed = 0.f;
 	/** 0 off, -1 left, 1 right, 2 hazard; pressing the same one again turns it off */
 	void ToggleIndicator(int32 Which);
 	int32 GetIndicator() const { return Indicator; }
@@ -101,6 +106,9 @@ public:
 	/** v2.5.2 steering wheel of the inside view: turns WheelTurnRatio x the front wheels' angle */
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UStaticMeshComponent> SteeringWheel;
 	UPROPERTY(EditAnywhere, Category = "World|Car") float WheelTurnRatio = 4.f;
+	/** v2.8 the driver's hands on the wheel (10 and 2) and forearms to the shoulders, inside view only */
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TArray<TObjectPtr<UStaticMeshComponent>> Hands;
+	UPROPERTY(VisibleAnywhere, Category = "World|Car") TArray<TObjectPtr<UStaticMeshComponent>> Arms;
 	UPROPERTY(EditAnywhere, Category = "World|Car") TObjectPtr<UMaterialInterface> GlassMaterial;
 	/** dust puffs from the wheels: clay balls that grow, drift up and shrink away (world space) */
 	UPROPERTY(VisibleAnywhere, Category = "World|Car") TObjectPtr<UInstancedStaticMeshComponent> Dust;
@@ -169,6 +177,8 @@ private:
 	TArray<FDentSection> Dents;
 	FVector LastVel = FVector::ZeroVector;
 	float HitCool = 0.f;
+	float HonkT = -2.f;
+	void TickHands();
 	float Damage = 0.f;
 	void BuildDentMesh();
 	void Dent(const FVector& WorldPoint, const FVector& WorldDirIn, float DepthCm, float RadiusCm);

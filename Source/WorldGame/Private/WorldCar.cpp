@@ -12,6 +12,7 @@
 #include "WorldEngineSound.h"
 #include "WorldSound.h"
 #include "WorldDebris.h"
+#include "WorldPerson.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "StaticMeshResources.h"
 #include "WorldDiorama.h"
@@ -141,6 +142,24 @@ AWorldCar::AWorldCar()
 		SteeringWheel->SetRelativeLocation(FVector(24.f, -36.f, 99.f));
 		SteeringWheel->SetRelativeRotation(FRotator(25.f, 0.f, 0.f));
 		SteeringWheel->SetVisibility(false);
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> HandM(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> ArmM(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		for (int32 s = 0; s < 2; ++s)
+		{
+			// wheel space: ring in the YZ plane, radius 17 cm; 10 and 2 o'clock, just on the driver's side of the rim
+			UStaticMeshComponent* Hd = Mesh(s ? TEXT("HandR") : TEXT("HandL"), HandM.Object, SteeringWheel);
+			Hd->SetRelativeLocation(FVector(-2.5f, (s ? 1.f : -1.f) * 14.7f, 8.5f));
+			Hd->SetRelativeRotation(FRotator(0.f, 0.f, (s ? -1.f : 1.f) * 30.f));
+			Hd->SetRelativeScale3D(FVector(0.08f, 0.07f, 0.11f));
+			Hd->SetVisibility(false);
+			Hd->SetCastShadow(false);
+			Hands.Add(Hd);
+			UStaticMeshComponent* Am = Mesh(s ? TEXT("ArmR") : TEXT("ArmL"), ArmM.Object, Body);
+			Am->SetCastShadow(false);
+			Am->SetVisibility(false);
+			Am->SetCastShadow(false);
+			Arms.Add(Am);
+		}
 	}
 
 	EngineAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("EngineAudio"));
@@ -200,6 +219,8 @@ void AWorldCar::BeginPlay()
 	WorldToy::ApplyMats(Shell, Clay, Dark);
 	WorldToy::ApplyMats(Cockpit, Clay, Dark);
 	WorldToy::ApplyMats(SteeringWheel, Clay, Dark);
+	for (UStaticMeshComponent* Hd : Hands) Hd->SetMaterial(0, Clay);   // clay hands like the figure's
+	for (UStaticMeshComponent* Am : Arms) Am->SetMaterial(0, Dark);   // dark sleeves read against the white dash
 	if (GlassMaterial)
 	{
 		const int32 Gi = Cockpit->GetMaterialIndex(TEXT("Glass"));
@@ -227,6 +248,10 @@ void AWorldCar::BeginPlay()
 		EngineAudio->AttenuationOverrides.bSpatialize = true;
 		EngineAudio->AttenuationOverrides.AttenuationShapeExtents = FVector(400.f);
 		EngineAudio->AttenuationOverrides.FalloffDistance = 3200.f;
+		SfxAudio->bAllowSpatialization = true;
+		SfxAudio->bOverrideAttenuation = true;
+		SfxAudio->AttenuationOverrides = EngineAudio->AttenuationOverrides;
+		SfxAudio->AttenuationOverrides.FalloffDistance = 4500.f;
 		Dust->SetVisibility(false);
 		bEngine = true;
 		EngineAudio->Play();
@@ -276,6 +301,8 @@ void AWorldCar::Tick(float Dt)
 	{
 		TickSound(Dt);
 		TickLights(Dt);
+		if (HonkT > 0.f) { HonkT -= Dt; if (HonkT <= 0.f && Sfx) Sfx->bHorn = false; }
+		else if (HonkT > -1.f) { HonkT -= Dt; if (HonkT <= -1.f) SfxAudio->Stop(); }   // let the horn fade, then stop the stream
 		return;
 	}
 	Physics(FMath::Min(Dt, 0.05f));
@@ -411,6 +438,7 @@ void AWorldCar::Physics(float Dt)
 
 	// v2.5.2 the steering wheel in the cabin turns with the front wheels (top goes right when steering right)
 	if (bInterior) SteeringWheel->SetRelativeRotation(FRotator(25.f, 0.f, Steer * WheelTurnRatio));
+	if (bInterior) TickHands();
 
 	// wheels: follow the suspension, roll, front ones steer
 	for (int32 i = 0; i < Wheels.Num(); ++i)
@@ -491,6 +519,15 @@ void AWorldCar::TickDust(float Dt)
 // ---------------------------------------------------------------- v2.5: horn, indicators, lights, door, traffic
 
 void AWorldCar::SetHorn(bool b) { if (Sfx) Sfx->bHorn = b; }
+bool AWorldCar::GetHorn() const { return Sfx && Sfx->bHorn; }
+
+void AWorldCar::Honk(float Seconds)
+{
+	if (!Sfx) return;
+	if (!SfxAudio->IsPlaying()) SfxAudio->Play();
+	HonkT = Seconds;
+	Sfx->bHorn = true;
+}
 
 void AWorldCar::ToggleIndicator(int32 Which)
 {
@@ -592,6 +629,8 @@ void AWorldCar::SetInterior(bool b)
 	Shell->SetVisibility(b);
 	Cockpit->SetVisibility(b);
 	SteeringWheel->SetVisibility(b);
+	for (UStaticMeshComponent* Hd : Hands) Hd->SetVisibility(b);
+	for (UStaticMeshComponent* Am : Arms) Am->SetVisibility(b);
 }
 
 // ---------------------------------------------------------------- v2.6 dents and breaking things
@@ -673,6 +712,23 @@ void AWorldCar::OnBoxHit(UPrimitiveComponent* HitComp, AActor* Other, UPrimitive
 	// ground under the wheels is not a crash: only hits from the side (normal mostly level)
 	if (N.Z > 0.75f) return;
 
+	// loose debris is light: it never dents the car
+	if (Other && Other->IsA<AWorldDebris>()) return;
+	// v2.8 a walker: knocked over, the car drives on
+	if (AWorldPerson* Pe = Cast<AWorldPerson>(Other))
+	{
+		if (Pe->bNpc && Closing > 150.f)
+		{
+			Pe->Knock(LastVel);
+			Box->SetPhysicsLinearVelocity(LastVel * 0.93f);
+			if (Sfx) Sfx->Play(EWorldSfx::Crash, 0.3f);
+		}
+		return;
+	}
+	// v2.8 a traffic car: it stops with its hazard lights on (AWorldTown) and honks
+	if (AWorldCar* Tc = Cast<AWorldCar>(Other))
+		if (Tc->bKinematic && Closing > 200.f) { Tc->Rammed = 7.f; Tc->Honk(0.9f); }
+
 	AWorldDebris* Deb = AWorldDebris::Get(GetWorld());
 	if (Deb && Deb->TryBreak(OtherComp, Hit.Item, Hit.ImpactPoint, LastVel, Closing))
 	{
@@ -685,9 +741,26 @@ void AWorldCar::OnBoxHit(UPrimitiveComponent* HitComp, AActor* Other, UPrimitive
 	if (Closing < DentSpeed) return;
 	if (HitCool > 0.f) return;
 	HitCool = 0.2f;
+	UE_LOG(LogTemp, Log, TEXT("WORLDCAR hit %s / %s at %.0f cm/s"), Other ? *Other->GetName() : TEXT("-"), *OtherComp->GetName(), Closing);
 	if (Sfx) Sfx->Play(EWorldSfx::Crash, FMath::Clamp(Closing / 2000.f, 0.25f, 1.f));
 	Dent(Hit.ImpactPoint, -N, FMath::Clamp((Closing - DentSpeed) / 90.f, 0.f, 24.f), FMath::Clamp(30.f + Closing / 50.f, 40.f, 80.f));
 	// a hard hit on a house wall knocks clay off it
 	if (Deb && Closing > 700.f && Other && Other == Diorama.Get() && OtherComp->GetCollisionObjectType() == ECC_WorldStatic && !OtherComp->IsA<UProceduralMeshComponent>())
 		Deb->Chips(OtherComp, Hit.Item, Hit.ImpactPoint, N, LastVel, FMath::Clamp(int32(Closing / 220.f), 2, 12));
+}
+
+void AWorldCar::TickHands()
+{
+	// forearms: from the shoulders (fixed in the seat) to the hands, which turn with the wheel
+	const FTransform Bt = Body->GetComponentTransform();
+	for (int32 s = 0; s < Hands.Num() && s < Arms.Num(); ++s)
+	{
+		const FVector Sh(-52.f, -36.f + (s ? 1.f : -1.f) * 19.f, 100.f);   // body space; the driver's head is at (-40, -36, 137)
+		const FVector Hn = Bt.InverseTransformPosition(Hands[s]->GetComponentLocation()) - FVector(4.f, 0.f, 0.f);   // the sleeve ends just behind the hand
+		const FVector Dv = Hn - Sh;
+		const float L = Dv.Size();
+		Arms[s]->SetRelativeLocation((Sh + Hn) * 0.5f);
+		Arms[s]->SetRelativeRotation(FRotationMatrix::MakeFromZ(Dv / FMath::Max(L, 1.f)).Rotator());
+		Arms[s]->SetRelativeScale3D(FVector(0.045f, 0.045f, L / 100.f));
+	}
 }
