@@ -239,7 +239,7 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			{
 				const float KeepDist = C->DistGoal;
 				if (S == TEXT("car") && Person.IsValid()) { Person->SetInCar(true); if (Car.IsValid()) Car->SetEngine(true); Select(EWorldMode::Car); }
-				if (S == TEXT("free")) Select(EWorldMode::Free);   // v2.9.1 test: camera stays where -world_view puts it
+				if (S == TEXT("free")) { Select(EWorldMode::Free); bFollow = false; }   // v2.9.1 test: camera stays where -world_view puts it
 				C->DistGoal = KeepDist;
 			}
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_drive="), S, false))
@@ -349,7 +349,7 @@ void AWorldPlayerController::PlayerTick(float Dt)
 		// the game starts on foot, camera near the figure
 		bStarted = true;
 		const float KeepDist = C->DistGoal;
-		Select(EWorldMode::Person);
+		if (!FCString::Strifind(FCommandLine::Get(), TEXT("-world_mode=free"))) Select(EWorldMode::Person);
 		if (FCString::Strifind(FCommandLine::Get(), TEXT("-world_view="))) C->DistGoal = KeepDist;   // test views keep their distance
 		if (!FCString::Strifind(FCommandLine::Get(), TEXT("-world_shot=")) && !FCString::Strifind(FCommandLine::Get(), TEXT("-world_view="))) C->DistGoal = 2600.f;
 	}

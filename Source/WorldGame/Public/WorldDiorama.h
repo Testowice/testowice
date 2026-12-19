@@ -175,7 +175,12 @@ private:
 	TArray<FFoot> Footbridges;
 	void BuildNav(float Radius);
 	/** v2.9.1 the town sign texts (WorldTownName) */
-	UPROPERTY(Transient) TArray<TObjectPtr<class UTextRenderComponent>> SignTexts;
+	UPROPERTY(Transient) TArray<TObjectPtr<USceneComponent>> SignParts;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UStaticMesh> PlaneMesh;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<UMaterialInterface> SignMat;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<class UTexture2D> SignEntryTex;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") TObjectPtr<class UTexture2D> SignExitTex;
+	bool SignFlipU = false, SignSwap = false;   // plane UV orientation (set after a look)
 	int32 NavIndex(const FVector2D& P) const;
 	FVector2D NavPoint(int32 I) const;
 	bool NavLine(const FVector2D& A, const FVector2D& B) const;

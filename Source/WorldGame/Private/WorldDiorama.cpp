@@ -10,6 +10,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "Misc/CommandLine.h"
 #include "Components/TextRenderComponent.h"
+#include "Engine/Texture2D.h"
 #include "Misc/Parse.h"
 
 namespace
@@ -110,6 +111,12 @@ AWorldDiorama::AWorldDiorama()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Toy(TEXT("/Game/World/Materials/M_WorldToy.M_WorldToy"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Pr(TEXT("/Game/World/Toys/SM_ToyRoofPrism.SM_ToyRoofPrism"));
 	CubeMesh = Cu.Object; CylinderMesh = Cy.Object; ConeMesh = Co.Object; SphereMesh = Sp.Object; ToyMaterial = Toy.Object; PrismMesh = Pr.Object;
+	// v2.9.1 town boards (the author's E-17a design, E-18a from it)
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Pl(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Sm(TEXT("/Game/World/Signs/M_Sign.M_Sign"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> Ti(TEXT("/Game/World/Signs/T_Sign_Entry.T_Sign_Entry"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> To(TEXT("/Game/World/Signs/T_Sign_Exit.T_Sign_Exit"));
+	PlaneMesh = Pl.Object; SignMat = Sm.Object; SignEntryTex = Ti.Object; SignExitTex = To.Object;
 
 	auto Make = [this](const TCHAR* Name, UStaticMesh* M, bool bCollide = true)
 	{
@@ -920,10 +927,10 @@ void AWorldDiorama::Build()
 		Used.Add({ P, 80 * Sz });
 		++i;
 	}
-	// v2.9.1 the town name (WorldTownName, author picks the name): white boards with a black rim where the road nearest the
+	// v2.9.1 the town name (WorldTownName, author picks the name): boards where the road nearest the
 	// middle leaves the town, both ends, on the right-hand side for cars coming in
-	for (UTextRenderComponent* T : SignTexts) if (T) T->DestroyComponent();
-	SignTexts.Reset();
+	for (USceneComponent* T : SignParts) if (T) T->DestroyComponent();
+	SignParts.Reset();
 	if (RoadsAlongX.Num() > 0)
 	{
 		float Yr = RoadsAlongX[0];
@@ -931,25 +938,52 @@ void AWorldDiorama::Build()
 		for (int32 s = -1; s <= 1; s += 2)
 		{
 			// a car coming in drives toward the middle (direction -s along X) on its right: the +Y side when s = -1
-			const FVector2D P(s * H * 0.42f, Yr + s * -1.f * (RoadW * 0.5f + PavementWidth + 60.f));
-			const float Z = TerrainL(P.X, P.Y);
-			const FQuat Face = FRotator(0, s > 0 ? 0.f : 180.f, 0).Quaternion();   // board faces the car coming in
-			Put(Cylinders, FVector(P, Z + 120.f), I, FVector(0.08f, 0.08f, 2.4f), FLinearColor(0.35f, 0.35f, 0.36f));
-			Put(Cubes, FVector(P, Z + 215.f), Face, FVector(0.06f, 2.3f, 0.7f), FLinearColor(0.12f, 0.12f, 0.12f));
-			const FVector Fw = Face.GetAxisX();
-			Put(Cubes, FVector(P, Z + 215.f) + Fw * 2.f, Face, FVector(0.05f, 2.16f, 0.56f), FLinearColor(1.20f, 1.20f, 1.20f));
-			UTextRenderComponent* T = NewObject<UTextRenderComponent>(this);
-			T->SetupAttachment(RootComponent);
-			T->RegisterComponent();
-			T->SetWorldLocationAndRotation(FVector(P, Z + 215.f) + Fw * 5.f, Face);
-			T->SetText(FText::FromString(WorldTownName()));
-			T->SetHorizontalAlignment(EHTA_Center);
-			T->SetVerticalAlignment(EVRTA_TextCenter);
-			T->SetWorldSize(36.f);
-			T->SetTextRenderColor(FColor(15, 15, 15));
-			T->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			SignTexts.Add(T);
-			UE_LOG(LogTemp, Log, TEXT("WORLDLAND sign at %.0f %.0f m"), P.X / 100.f, P.Y / 100.f);
+			// v2.9.1 the author's boards: E-17a (entry, facing cars coming in) and E-18a (end, on the other side, facing cars going out)
+			for (int32 e = 0; e < 2; ++e)
+			{
+				const float Side = e == 0 ? -s : s;   // entry: right of the car coming in; exit: right of the car going out
+				const FVector2D P(s * H * 0.42f + (e == 0 ? 0.f : -s * 300.f), Yr + Side * (RoadW * 0.5f + PavementWidth + 60.f));
+				const float Z = TerrainL(P.X, P.Y);
+				const FQuat Face = FRotator(0, (s > 0) == (e == 0) ? 0.f : 180.f, 0).Quaternion();
+				const FVector Fw = Face.GetAxisX();
+				const FVector At(P, Z + 230.f);
+				Put(Cylinders, FVector(P, Z + 120.f), I, FVector(0.08f, 0.08f, 2.4f), FLinearColor(0.35f, 0.35f, 0.36f));
+				Put(Cubes, At - Fw * 4.f, Face, FVector(0.05f, 1.86f, 0.86f), FLinearColor(0.5f, 0.5f, 0.5f));   // back plate
+				UTexture2D* Tex = e == 0 ? SignEntryTex.Get() : SignExitTex.Get();
+				if (SignMat && PlaneMesh && Tex && WorldTownName() == TEXT("TESTOWICE"))
+				{
+					// the engine plane: 1 m, normal +Z; turned so the normal faces the car and its X runs to the viewer's left
+					UStaticMeshComponent* B = NewObject<UStaticMeshComponent>(this);
+					B->SetStaticMesh(PlaneMesh);
+					B->SetupAttachment(RootComponent);
+					B->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					B->RegisterComponent();
+					const FVector Left = FVector::CrossProduct(Fw, FVector::UpVector);
+					B->SetWorldLocationAndRotation(At, FRotationMatrix::MakeFromZX(Fw, SignFlipU ? -Left : Left).ToQuat());
+					B->SetWorldScale3D(FVector(SignSwap ? 0.80f : 1.80f, SignSwap ? 1.80f : 0.80f, 1.f));
+					UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(SignMat, this);
+					M->SetTextureParameterValue(TEXT("Tex"), Tex);
+					B->SetMaterial(0, M);
+					SignParts.Add(B);
+				}
+				else if (e == 0)
+				{
+					// another name: plain white board with the name in black
+					Put(Cubes, At, Face, FVector(0.05f, 1.76f, 0.76f), FLinearColor(1.20f, 1.20f, 1.20f));
+					UTextRenderComponent* T = NewObject<UTextRenderComponent>(this);
+					T->SetupAttachment(RootComponent);
+					T->RegisterComponent();
+					T->SetWorldLocationAndRotation(At + Fw * 4.f, Face);
+					T->SetText(FText::FromString(WorldTownName()));
+					T->SetHorizontalAlignment(EHTA_Center);
+					T->SetVerticalAlignment(EVRTA_TextCenter);
+					T->SetWorldSize(32.f);
+					T->SetTextRenderColor(FColor(15, 15, 15));
+					T->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					SignParts.Add(T);
+				}
+				UE_LOG(LogTemp, Log, TEXT("WORLDLAND sign %s at %.0f %.0f m"), e == 0 ? TEXT("entry") : TEXT("exit"), P.X / 100.f, P.Y / 100.f);
+			}
 		}
 	}
 	SetNight(Night);
