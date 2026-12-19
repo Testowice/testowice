@@ -43,18 +43,18 @@ public:
 	void Build();
 
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Seed = 7;
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") float Size = 30000.f;      // cm, square side
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float Size = 100000.f;     // cm, square side (v2.7: 1 x 1 km; was 300 m)
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float Thickness = 800.f;   // cm, slab under the ground
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float RoadSpacing = 7500.f; // cm between parallel roads
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Houses = 80;
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Trees = 420;
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Bushes = 160;
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Rocks = 40;
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Ponds = 2;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Houses = 520;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Trees = 5000;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Bushes = 1300;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Rocks = 300;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") int32 Ponds = 6;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float RoofPitchMin = 25.f;
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float RoofPitchMax = 55.f;
 	/** land grid step (cm) */
-	UPROPERTY(EditAnywhere, Category = "World|Diorama") float LandCell = 150.f;
+	UPROPERTY(EditAnywhere, Category = "World|Diorama") float LandCell = 250.f;   // v2.7: 250 on the 1 km map (400 x 400 cells)
 
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") FLinearColor Clay = FLinearColor(0.82f, 0.82f, 0.82f);
 	UPROPERTY(EditAnywhere, Category = "World|Diorama") float ClayRoughness = 0.85f;

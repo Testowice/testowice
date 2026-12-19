@@ -127,7 +127,7 @@ AWorldDiorama::AWorldDiorama()
 	Land = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Land"));
 	Land->SetupAttachment(RootComponent);
 	Land->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	for (int32 c = 0; c < 16; ++c)
+	for (int32 c = 0; c < 64; ++c)   // v2.7: 8 x 8 collision pieces (1 km map)
 	{
 		UProceduralMeshComponent* L = CreateDefaultSubobject<UProceduralMeshComponent>(*FString::Printf(TEXT("LandCol%d"), c));
 		L->SetupAttachment(RootComponent);
@@ -341,7 +341,7 @@ void AWorldDiorama::BuildLand()
 	Land->ClearAllMeshSections();
 	// collision: one big trimesh (all sections of one component) silently fails to cook past ~65k triangles (v2.5 test:
 	// 80k land triangles = no hits, 800 = fine), so the triangles also go into LandColN hidden components by area
-	const int32 CN = 4;
+	const int32 CN = FMath::Max(1, FMath::FloorToInt(FMath::Sqrt(float(LandCol.Num()))));   // 8 x 8 since v2.7
 	TArray<TArray<FVector>> CV; TArray<TArray<int32>> CT; TArray<TMap<FIntVector, int32>> CW;
 	CW.SetNum(CN * CN);
 	CV.SetNum(CN * CN); CT.SetNum(CN * CN);
@@ -631,11 +631,15 @@ void AWorldDiorama::Build()
 	// land: phases, round hills away from the middle, the river along Y in a gap between two Y-roads (not the
 	// middle one, where the car starts)
 	for (float& P : Ph) P = R.FRandRange(0.f, 2.f * PI);
-	for (int32 i = 0; i < 4; ++i)
+	const float AreaK = FMath::Square(Size / 30000.f);   // v2.7: counts that grew with the map (1 on the old 300 m map)
+	const float LenK = Size / 30000.f;
+	for (int32 i = 0; i < FMath::RoundToInt(4 * AreaK); ++i)
 	{
 		FVector2D C(R.FRandRange(-H * 0.85f, H * 0.85f), R.FRandRange(-H * 0.85f, H * 0.85f));
 		if (C.Size() < 7000.f) C = C.GetSafeNormal() * 9000.f;
-		Hills.Add({ C, float(R.FRandRange(500.f, 1000.f)), float(R.FRandRange(2500.f, 4000.f)) });
+		// v2.7: away from the middle some big hills too (the town centre stays gentle)
+		const bool bBig = C.Size() > 25000.f && R.FRand() < 0.35f;
+		Hills.Add({ C, float(bBig ? R.FRandRange(1300.f, 2400.f) : R.FRandRange(500.f, 1000.f)), float(bBig ? R.FRandRange(5000.f, 8500.f) : R.FRandRange(2500.f, 4000.f)) });
 	}
 	{
 		TArray<float> Xs = RoadsY; Xs.Sort();
@@ -719,7 +723,7 @@ void AWorldDiorama::Build()
 	// footbridges: half way between the X-roads (inside the slab), across the river
 	{
 		TArray<float> Ys = RoadsX; Ys.Sort();
-		for (int32 j = 0; j + 1 < Ys.Num() && Footbridges.Num() < 2; ++j)
+		for (int32 j = 0; j + 1 < Ys.Num() && Footbridges.Num() < FMath::Max(2, FMath::RoundToInt(1.2f * LenK)); ++j)
 		{
 			if (R.FRand() < 0.35f && j + 2 < Ys.Num()) continue;
 			const float Y = (Ys[j] + Ys[j + 1]) * 0.5f;
@@ -735,7 +739,7 @@ void AWorldDiorama::Build()
 	}
 
 	// houses beside roads, door facing the road; not in the river valley's water nor on a bridge
-	for (int32 i = 0, Tries = 0; i < Houses && Tries < Houses * 60; ++Tries)
+	for (int32 i = 0, Tries = 0; i < Houses && Tries < Houses * 120; ++Tries)
 	{
 		const bool bAlongX = R.FRand() < 0.5f;
 		const TArray<float>& Lines = bAlongX ? RoadsX : RoadsY;
@@ -752,6 +756,8 @@ void AWorldDiorama::Build()
 		for (float X : RoadsY) if (!(!bAlongX && X == Line) && FMath::Abs(P.X - X) < Hw + PavementWidth + Rad + 100) bBad = true;
 		for (const FPond& Pd : PondList) if (FVector2D::Distance(Pd.C, P) < Pd.R * 1.3f + Rad + 200.f) bBad = true;
 		if (bBad || FMath::Abs(P.X) > H - Rad - 150 || FMath::Abs(P.Y) > H - Rad - 150) continue;
+		// v2.7: a town in the middle, thinning out to scattered farms toward the edges
+		if (R.FRand() > FMath::Lerp(1.f, 0.18f, SStep(0.22f, 0.8f, P.Size() / H))) continue;
 		const float Yaw = bAlongX ? (Side > 0 ? 0.f : 180.f) : (Side > 0 ? -90.f : 90.f);
 		House(P, Yaw, W, D, Wh, R.FRandRange(RoofPitchMin, RoofPitchMax), R);
 		Used.Add({ P, Rad });
@@ -792,7 +798,7 @@ void AWorldDiorama::Build()
 		Obstacles.Add({ At, FVector2D(30.f, 95.f), float(FMath::RadiansToDegrees(FMath::Atan2(Facing.Y, Facing.X))), false, 4 });
 		Used.Add({ At, 120.f });
 	};
-	for (int32 n = 0, Tries = 0; n < 14 && Tries < 400; ++Tries)
+	for (int32 n = 0, Tries = 0; n < FMath::RoundToInt(14 * AreaK) && Tries < 400 * AreaK; ++Tries)
 	{
 		const bool bAlongX = R.FRand() < 0.5f;
 		const int32 Li = R.RandRange(0, (bAlongX ? RoadsX : RoadsY).Num() - 1);
@@ -804,7 +810,7 @@ void AWorldDiorama::Build()
 		Bench(At, bAlongX ? FVector2D(0, -Side) : FVector2D(-Side, 0));
 		++n;
 	}
-	for (int32 n = 0, Tries = 0; n < 5 && Tries < 300; ++Tries)
+	for (int32 n = 0, Tries = 0; n < FMath::RoundToInt(5 * LenK) && Tries < 300 * LenK; ++Tries)
 	{
 		const float Y = R.FRandRange(-End, End), Side = R.FRand() < 0.5f ? -1.f : 1.f;
 		const float Xc = RiverX0 + RiverA * FMath::Sin(Y * RiverK + RiverPh);
@@ -816,12 +822,14 @@ void AWorldDiorama::Build()
 
 	// trees: five kinds, in loose clumps; never on roads, pavements, in the river or on houses
 	auto TreeOk = [&](const FVector2D& P, float Rad) { return !OnRoad(P, Rad + 120.f) && Free(Used, P, Rad) && RiverDistL(P.X, P.Y) > 1000.f && !IsWaterL(P.X, P.Y); };
-	for (int32 i = 0, Tries = 0; i < Trees && Tries < Trees * 25; ++Tries)
+	for (int32 i = 0, Tries = 0; i < Trees && Tries < Trees * 40; ++Tries)
 	{
 		FVector2D P(R.FRandRange(-H, H), R.FRandRange(-H, H));
 		if (i > 0 && R.FRand() < 0.6f) P = Used.Last().P + FVector2D(R.FRandRange(-700, 700), R.FRandRange(-700, 700));
 		const float Sz = R.FRandRange(0.75f, 1.3f);
 		if (!TreeOk(P, 150 * Sz)) continue;
+		// v2.7: few trees in the town, woods toward the edges
+		if (R.FRand() > FMath::Lerp(0.3f, 1.f, SStep(0.2f, 0.65f, P.Size() / H))) continue;
 		const float Pick = R.FRand();
 		const int32 Kind = Pick < 0.38f ? KTreeRound : Pick < 0.62f ? KTreePine : Pick < 0.78f ? KTreePoplar : KTreeBirch;
 		const float V = R.FRandRange(0.92f, 1.06f);
@@ -829,6 +837,27 @@ void AWorldDiorama::Build()
 		Obstacles.Add({ P, FVector2D(18.f * Sz, 0.f), 0.f, true, 1 });
 		Used.Add({ P, 150 * Sz });
 		++i;
+	}
+	// v2.7 woods: thick patches of trees out toward the edges of the 1 km map (mostly pines and birches)
+	for (int32 w = 0, WTries = 0; w < FMath::RoundToInt(1.1f * AreaK) && WTries < 200; ++WTries)
+	{
+		const FVector2D Wc(R.FRandRange(-H * 0.9f, H * 0.9f), R.FRandRange(-H * 0.9f, H * 0.9f));
+		if (Wc.Size() < H * 0.5f) continue;
+		const float Wr = R.FRandRange(1800.f, 3500.f);
+		for (int32 t = 0; t < int32(Wr * Wr / 60000.f); ++t)
+		{
+			const FVector2D P = Wc + FVector2D(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f)) * Wr;
+			if (FVector2D::Distance(P, Wc) > Wr) continue;
+			const float Sz = R.FRandRange(0.8f, 1.4f);
+			if (!TreeOk(P, 110 * Sz)) continue;
+			const float Pick = R.FRand();
+			const int32 Kind = Pick < 0.5f ? KTreePine : Pick < 0.75f ? KTreeBirch : KTreeRound;
+			const float V = R.FRandRange(0.9f, 1.04f);
+			Put(Kit[Kind], FVector(P, TerrainL(P.X, P.Y) - 5.f), FRotator(0, R.FRandRange(0, 360), 0).Quaternion(), FVector(Sz, Sz, Sz * R.FRandRange(0.9f, 1.25f)), FLinearColor(V, V, V));
+			Obstacles.Add({ P, FVector2D(18.f * Sz, 0.f), 0.f, true, 1 });
+			Used.Add({ P, 110 * Sz });
+		}
+		++w;
 	}
 	// bushes: mostly in gardens near houses, some on their own
 	for (int32 i = 0, Tries = 0; i < Bushes && Tries < Bushes * 25; ++Tries)
@@ -855,7 +884,7 @@ void AWorldDiorama::Build()
 	}
 
 	// rocks: scattered, and some on the river banks
-	for (int32 i = 0, Tries = 0; i < Rocks + 14 && Tries < (Rocks + 14) * 40; ++Tries)
+	for (int32 i = 0, Tries = 0; i < Rocks + 14 * LenK && Tries < (Rocks + 14 * LenK) * 40; ++Tries)
 	{
 		FVector2D P(R.FRandRange(-H, H), R.FRandRange(-H, H));
 		if (i >= Rocks)
@@ -989,7 +1018,7 @@ bool AWorldDiorama::FindPath(const FVector2D& From, const FVector2D& To, float R
 	static const int32 DX[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, DY[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
 	int32 Expanded = 0;
 	bool bFound = false;
-	while (Open.Num() > 0 && Expanded < 250000)
+	while (Open.Num() > 0 && Expanded < 1500000)
 	{
 		FNode N; Open.HeapPop(N, Less);
 		if (Closed[N.I]) continue;

@@ -65,7 +65,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "World|Person") float WalkSpeed = 280.f;   // cm/s
 	UPROPERTY(EditAnywhere, Category = "World|Person") float RunSpeed = 650.f;
 	UPROPERTY(EditAnywhere, Category = "World|Person") float Stride = 140.f;      // cm per full leg cycle
-	UPROPERTY(EditAnywhere, Category = "World|Person") float BoundsHalf = 14850.f;
+	UPROPERTY(EditAnywhere, Category = "World|Person") float BoundsHalf = 49850.f;   // v2.7 1 km map
 
 private:
 	static constexpr float CapZ = 100.f;   // capsule centre above the ground (capsule bottom 30 cm up: kerbs pass under)

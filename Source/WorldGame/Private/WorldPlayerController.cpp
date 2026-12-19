@@ -283,9 +283,12 @@ void AWorldPlayerController::PlayerTick(float Dt)
 		{
 			const double T = GetWorld()->GetRealTimeSeconds();
 			static double NextLog = 1.0;
+			static int32 Frames = 0; ++Frames;
 			if (T > NextLog)
 			{
 				NextLog += 1.0;
+				UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f fps %d"), T, Frames);   // v2.7 frames in the last second
+				Frames = 0;
 				if (Car.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f car at %.1f %.1f %.2f m yaw %.0f speed %.1f km/h wheels %d up %.2f"), T, Car->GetActorLocation().X / 100.f, Car->GetActorLocation().Y / 100.f, Car->GetActorLocation().Z / 100.f, Car->Yaw, Car->GetSpeedKmh(), Car->WheelsOnGround(), Car->GetActorUpVector().Z);
 				if (Car.IsValid()) { FHitResult Hc, Hv; const FVector Cl = Car->GetActorLocation(); FCollisionQueryParams Qc(NAME_None, true); GetWorld()->LineTraceSingleByObjectType(Hc, FVector(Cl.X, Cl.Y, 3000), FVector(Cl.X, Cl.Y, -3000), FCollisionObjectQueryParams(ECC_WorldStatic), Qc); GetWorld()->LineTraceSingleByChannel(Hv, FVector(Cl.X, Cl.Y, 3000), FVector(Cl.X, Cl.Y, -3000), ECC_Visibility); UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f ground trace under the car %.0f complex %.0f %s vis %.0f %s"), T, WorldToy::GroundZ(GetWorld(), FVector2D(Cl), 3000.f, -99999.f, Car.Get()), Hc.ImpactPoint.Z, *GetNameSafe(Hc.GetComponent()), Hv.ImpactPoint.Z, *GetNameSafe(Hv.GetComponent())); }
 				if (Person.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f figure at %.1f %.1f m walking %d route %d incar %d"), T, Person->GetActorLocation().X / 100.f, Person->GetActorLocation().Y / 100.f, Person->IsWalking() ? 1 : 0, Person->RouteLeft(), Person->IsInCar() ? 1 : 0);

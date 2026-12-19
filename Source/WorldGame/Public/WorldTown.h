@@ -26,8 +26,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	UPROPERTY(EditAnywhere, Category = "World|Town") int32 NumCars = 10;
-	UPROPERTY(EditAnywhere, Category = "World|Town") int32 NumWalkers = 24;
+	UPROPERTY(EditAnywhere, Category = "World|Town") int32 NumCars = 36;   // v2.7 (1 km map; was 10)
+	UPROPERTY(EditAnywhere, Category = "World|Town") int32 NumWalkers = 100;
 	/** cm/s on a street (~32 km/h) and through a turn */
 	UPROPERTY(EditAnywhere, Category = "World|Town") float Cruise = 900.f;
 	UPROPERTY(EditAnywhere, Category = "World|Town") float TurnSpeed = 420.f;

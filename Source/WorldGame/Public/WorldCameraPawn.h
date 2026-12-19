@@ -26,11 +26,11 @@ public:
 
 	// limits (cm, degrees)
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float MinDist = 800.f;
-	UPROPERTY(EditAnywhere, Category = "World|Camera") float MaxDist = 60000.f;
+	UPROPERTY(EditAnywhere, Category = "World|Camera") float MaxDist = 140000.f;
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float MinPitch = -85.f;
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float MaxPitch = -15.f;
 	/** focus may not leave this square around the origin (half size, cm) */
-	UPROPERTY(EditAnywhere, Category = "World|Camera") float BoundsHalf = 15500.f;
+	UPROPERTY(EditAnywhere, Category = "World|Camera") float BoundsHalf = 51000.f;   // v2.7 1 km map
 	/** how fast values reach their goals (higher = snappier) */
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float Smooth = 10.f;
 	UPROPERTY(EditAnywhere, Category = "World|Camera") float Fov = 40.f;

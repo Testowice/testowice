@@ -58,7 +58,7 @@ AWorldLighting::AWorldLighting()
 	Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Fog"));
 	Fog->SetupAttachment(RootComponent);
 	Fog->SetFogDensity(0.004f);
-	Fog->SetStartDistance(30000.f);
+	Fog->SetStartDistance(45000.f);
 
 	Post = CreateDefaultSubobject<UPostProcessComponent>(TEXT("Post"));
 	Post->SetupAttachment(RootComponent);
