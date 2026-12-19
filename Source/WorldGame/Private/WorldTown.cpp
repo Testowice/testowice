@@ -2,6 +2,7 @@
 #include "WorldDiorama.h"
 #include "WorldCar.h"
 #include "WorldPerson.h"
+#include "WorldCameraPawn.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Components/CapsuleComponent.h"
@@ -185,6 +186,27 @@ void AWorldTown::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (!D.IsValid() || Dt <= 0.f) return;
+	// v2.9 level of detail: things far from the camera tick less often, far engines are silent
+	LodT -= Dt;
+	if (LodT <= 0.f)
+	{
+		LodT = 0.5f;
+		FVector Eye = FVector::ZeroVector;
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+		{
+			FRotator Rr; PC->GetPlayerViewPoint(Eye, Rr);
+			if (const AWorldCameraPawn* Cp = Cast<AWorldCameraPawn>(PC->GetPawn())) Eye = Cp->Focus;   // what the camera looks at
+		}
+		for (FWalker& Wk : Walkers)
+			if (AWorldPerson* P = Wk.Actor.Get()) P->SetActorTickInterval(FVector::Dist2D(P->GetActorLocation(), Eye) > 12000.f ? 0.15f : 0.f);
+		for (FCar& C : Cars)
+			if (AWorldCar* A = C.Actor.Get())
+			{
+				const float Dd = FVector::Dist2D(A->GetActorLocation(), Eye);
+				A->SetActorTickInterval(Dd > 9000.f ? 0.25f : 0.f);
+				A->SetEngineAudible(Dd < 6000.f);
+			}
+	}
 	Dt = FMath::Min(Dt, 0.05f);
 	TickCars(Dt);
 	TickWalkers(Dt);
@@ -255,7 +277,14 @@ void AWorldTown::TickCars(float Dt)
 			if (C.PlayerBlock > 1.5f && C.HonkCool <= 0.f) { A->Honk(0.45f); C.HonkCool = 4.f + R.FRandRange(0.f, 2.f); }
 			for (const FVector2D& O : PeopleAt) Check(O, 300.f, 420.f);
 		}
-		else C.Ghost -= Dt;
+		else
+		{
+			C.Ghost -= Dt;
+			// v2.9 even while pushing through a jam it never drives through the player's car
+			const FVector2D Rel = PlayerAt - C.Pos;
+			const float Al = FVector2D::DotProduct(Rel, C.Dir);
+			if (Al > 50.f && Al < 1600.f && FMath::Abs(FVector2D::CrossProduct(C.Dir, Rel)) < 260.f) Want = FMath::Min(Want, FMath::Max(0.f, (Al - 620.f) * 1.3f));
+		}
 
 		const bool bBrake = Want < C.Speed - 40.f;
 		C.Speed = FMath::FInterpConstantTo(C.Speed, Want, Dt, bBrake ? 1100.f : 320.f);
@@ -330,7 +359,9 @@ void AWorldTown::TickWalkers(float Dt)
 		if (Dist < 60.f) { NextCorner(Wk); continue; }
 		P->SetDirectInput((Wk.Goal - At).GetSafeNormal(), false);
 		// not getting closer for 3 s (a lamp post, a parked car): try another way
-		Wk.Stuck = Dist > Wk.LastDist - 40.f * Dt ? Wk.Stuck + Dt : FMath::Max(0.f, Wk.Stuck - Dt);
+		const float Ti = P->GetActorTickInterval();   // v2.9 far walkers move in steps: judge progress over their own tick
+		Wk.Stuck = Dist > Wk.LastDist - 40.f * FMath::Max(Dt, Ti) - (Ti > 0.f ? 300.f * Ti : 0.f) ? Wk.Stuck + Dt : FMath::Max(0.f, Wk.Stuck - Dt);
+		if (Ti > 0.f) Wk.Stuck = FMath::Min(Wk.Stuck, 1.f);   // far: never re-routed for being slow
 		Wk.LastDist = FMath::Min(Wk.LastDist, Dist);
 		if (Wk.Stuck > 3.f) NextCorner(Wk);
 	}

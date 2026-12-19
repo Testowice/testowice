@@ -60,6 +60,7 @@ private:
 	TArray<FWalker> Walkers;
 	FRandomStream R;
 	int32 NX = 0, NY = 0;
+	float LodT = 0.f;
 
 	FVector2D Node(int32 I, int32 J) const;
 	bool Valid(int32 I, int32 J) const { return I >= 0 && J >= 0 && I < NX && J < NY; }

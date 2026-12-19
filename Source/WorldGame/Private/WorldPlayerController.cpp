@@ -10,6 +10,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
+#include "RenderCore.h"
+#include "RHI.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/GameViewportClient.h"
@@ -303,7 +305,7 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			if (T > NextLog)
 			{
 				NextLog += 1.0;
-				UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f fps %d"), T, Frames);   // v2.7 frames in the last second
+				UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f fps %d game %.1f ms render %.1f ms gpu %.1f ms"), T, Frames, FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));   // v2.7 frames in the last second; v2.9 thread times
 				Frames = 0;
 				if (Car.IsValid()) UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f car at %.1f %.1f %.2f m yaw %.0f speed %.1f km/h wheels %d up %.2f"), T, Car->GetActorLocation().X / 100.f, Car->GetActorLocation().Y / 100.f, Car->GetActorLocation().Z / 100.f, Car->Yaw, Car->GetSpeedKmh(), Car->WheelsOnGround(), Car->GetActorUpVector().Z);
 				if (Car.IsValid()) { FHitResult Hc, Hv; const FVector Cl = Car->GetActorLocation(); FCollisionQueryParams Qc(NAME_None, true); GetWorld()->LineTraceSingleByObjectType(Hc, FVector(Cl.X, Cl.Y, 3000), FVector(Cl.X, Cl.Y, -3000), FCollisionObjectQueryParams(ECC_WorldStatic), Qc); GetWorld()->LineTraceSingleByChannel(Hv, FVector(Cl.X, Cl.Y, 3000), FVector(Cl.X, Cl.Y, -3000), ECC_Visibility); UE_LOG(LogTemp, Log, TEXT("WORLDTEST t=%.0f ground trace under the car %.0f complex %.0f %s vis %.0f %s"), T, WorldToy::GroundZ(GetWorld(), FVector2D(Cl), 3000.f, -99999.f, Car.Get()), Hc.ImpactPoint.Z, *GetNameSafe(Hc.GetComponent()), Hv.ImpactPoint.Z, *GetNameSafe(Hv.GetComponent())); }

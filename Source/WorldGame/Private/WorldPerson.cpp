@@ -131,7 +131,7 @@ void AWorldPerson::SetDirectInput(const FVector2D& Dir, bool bInRun)
 void AWorldPerson::Tick(float Dt)
 {
 	Super::Tick(Dt);
-	Dt = FMath::Min(Dt, 0.05f);
+	Dt = FMath::Min(Dt, bNpc ? 0.25f : 0.05f);   // v2.9 far town walkers tick less often (AWorldTown)
 
 	// v2.8 knocked over: slide with the hit, fall flat, lie, get up
 	if (KnockT > 0.f)
@@ -183,13 +183,14 @@ void AWorldPerson::Tick(float Dt)
 		FVector Step = FVector(Want.X, Want.Y, 0) * Spd * Facing * Dt;
 		// v2.5: no walking into the river or a pond (bridges and the footbridge are fine: the ground there is high)
 		if (!Dio.IsValid()) { TActorIterator<AWorldDiorama> It(GetWorld()); if (It) Dio = *It; }
-		if (Dio.IsValid())
+		if (Dio.IsValid() && !bNpc)   // v2.9 town walkers keep to pavements and bridges: no water check
 		{
 			const FVector2D Ahead = FVector2D(Before) + Want * 40.f;
 			if (Dio->IsWater(Ahead) && WorldToy::GroundZ(GetWorld(), Ahead, Before.Z, -99999.f, this) < Dio->WaterZ + 15.f && Ground > Dio->WaterZ + 15.f)
 				Step = FVector::ZeroVector;
 		}
-		WorldToy::MoveSlide(this, Step);
+		// v2.9 town walkers ignore everything they could bump into (they keep to pavements): no sweep
+		if (bNpc) SetActorLocation(Before + Step); else WorldToy::MoveSlide(this, Step);
 		Moved = FVector::Dist2D(Before, GetActorLocation());
 		// blocked (wall in the way of a clicked target): give up after a moment
 		if (bHasTarget)
@@ -209,7 +210,8 @@ void AWorldPerson::Tick(float Dt)
 	FVector L = GetActorLocation();
 	L.X = FMath::Clamp(L.X, -BoundsHalf, BoundsHalf);
 	L.Y = FMath::Clamp(L.Y, -BoundsHalf, BoundsHalf);
-	const float G = WorldToy::GroundZ(GetWorld(), FVector2D(L), L.Z, Ground, this);
+	// v2.9 town walkers: the ground from the diorama's own height function (no trace)
+	const float G = (bNpc && Dio.IsValid()) ? Dio->SurfaceZ(FVector2D(L)) : WorldToy::GroundZ(GetWorld(), FVector2D(L), L.Z, Ground, this);
 	Ground = bGroundInit ? FMath::FInterpTo(Ground, G, Dt, 16.f) : G;
 	bGroundInit = true;
 	L.Z = Ground + CapZ;

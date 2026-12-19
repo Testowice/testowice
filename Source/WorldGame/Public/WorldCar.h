@@ -58,6 +58,8 @@ public:
 	bool GetHorn() const;
 	/** v2.8 traffic car: a short honk (spatial sound), e.g. when the player blocks it */
 	void Honk(float Seconds);
+	/** v2.9 traffic: engine sound only near the camera */
+	void SetEngineAudible(bool b);
 	/** v2.8 a traffic car the player rammed: AWorldTown stops it with hazard lights for a while */
 	float Rammed = 0.f;
 	/** 0 off, -1 left, 1 right, 2 hazard; pressing the same one again turns it off */

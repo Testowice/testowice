@@ -184,7 +184,9 @@ void AWorldDebris::Chips(UPrimitiveComponent* Wall, int32 Item, const FVector& P
 		const int32 O = Item * Ism->NumCustomDataFloats;
 		Tint = FLinearColor(Ism->PerInstanceSMCustomData[O], Ism->PerInstanceSMCustomData[O + 1], Ism->PerInstanceSMCustomData[O + 2]);
 	}
-	UE_LOG(LogTemp, Log, TEXT("WORLDDEBRIS chips %d at %s"), Count, *Point.ToString());
+	// v2.9 the clay inside is white: chips from the dark plinth or roof are never darker than this
+	Tint = FLinearColor(FMath::Max(Tint.R, 0.85f), FMath::Max(Tint.G, 0.85f), FMath::Max(Tint.B, 0.85f));
+	UE_LOG(LogTemp, Log, TEXT("WORLDDEBRIS chips %d at %s from %s item %d tint %s mat %s"), Count, *Point.ToString(), *Wall->GetName(), Item, *Tint.ToString(), Wall->GetMaterial(0) ? *Wall->GetMaterial(0)->GetName() : TEXT("-"));
 	for (int32 i = 0; i < Count; ++i)
 	{
 		const FVector At = Point + Normal * 25.f + FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(0.f, 80.f));

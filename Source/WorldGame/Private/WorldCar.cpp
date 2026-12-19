@@ -239,6 +239,16 @@ void AWorldCar::BeginPlay()
 	if (bKinematic)
 	{
 		// town traffic: moved by hand, heard from where it is
+		// v2.9 traffic cars never show the inside: drop those parts (fewer components to move every frame)
+		for (UStaticMeshComponent* Cm : { Shell.Get(), Cockpit.Get(), SteeringWheel.Get() }) if (Cm) Cm->DestroyComponent();
+		Shell = nullptr; Cockpit = nullptr; SteeringWheel = nullptr;
+		for (UStaticMeshComponent* Cm : Hands) if (Cm) Cm->DestroyComponent();
+		for (UStaticMeshComponent* Cm : Arms) if (Cm) Cm->DestroyComponent();
+		Hands.Reset(); Arms.Reset();
+		if (DentMesh) DentMesh->DestroyComponent();
+		DentMesh = nullptr;
+		for (USpotLightComponent* Hb : HeadBeams) if (Hb) Hb->DestroyComponent();
+		HeadBeams.Reset();
 		Box->SetSimulatePhysics(false);
 		Box->SetCollisionObjectType(ECC_WorldDynamic);
 		Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
@@ -683,7 +693,24 @@ void AWorldCar::Dent(const FVector& WorldPoint, const FVector& WorldDirIn, float
 			S.Now[i] = S.Base[i] + Off;
 			bAny = true;
 		}
-		if (bAny) DentMesh->UpdateMeshSection(s, S.Now, S.Normals, S.UV, TArray<FColor>(), S.Tangents);
+		if (bAny)
+		{
+			// v2.9 dents catch the light: face normals of the bent triangles (the toy body is flat-shaded anyway)
+			TArray<FVector> Nn; Nn.Init(FVector::ZeroVector, S.Now.Num());
+			for (int32 t = 0; t + 2 < S.Tris.Num(); t += 3)
+			{
+				const int32 a = S.Tris[t], b = S.Tris[t + 1], c = S.Tris[t + 2];
+				const FVector Fn = FVector::CrossProduct(S.Now[c] - S.Now[a], S.Now[b] - S.Now[a]);
+				Nn[a] += Fn; Nn[b] += Fn; Nn[c] += Fn;
+			}
+			for (int32 i = 0; i < Nn.Num(); ++i)
+			{
+				const FVector N1 = Nn[i].GetSafeNormal();
+				// keep the original side (winding may be either way): flip to agree with the old normal
+				Nn[i] = N1.IsNearlyZero() ? S.Normals[i] : (FVector::DotProduct(N1, S.Normals[i]) < 0.f ? -N1 : N1);
+			}
+			DentMesh->UpdateMeshSection(s, S.Now, Nn, S.UV, TArray<FColor>(), S.Tangents);
+		}
 	}
 	Damage = FMath::Min(1.f, Damage + DepthCm / 120.f);
 	UE_LOG(LogTemp, Log, TEXT("WORLDCAR dent %.1f cm r %.0f damage %.2f"), DepthCm, RadiusCm, Damage);
@@ -763,4 +790,11 @@ void AWorldCar::TickHands()
 		Arms[s]->SetRelativeRotation(FRotationMatrix::MakeFromZ(Dv / FMath::Max(L, 1.f)).Rotator());
 		Arms[s]->SetRelativeScale3D(FVector(0.045f, 0.045f, L / 100.f));
 	}
+}
+
+void AWorldCar::SetEngineAudible(bool b)
+{
+	if (!EngineAudio) return;
+	if (b && !EngineAudio->IsPlaying()) EngineAudio->Play();
+	else if (!b && EngineAudio->IsPlaying()) EngineAudio->Stop();
 }
