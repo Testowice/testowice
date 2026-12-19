@@ -249,6 +249,7 @@ void AWorldPlayerController::PlayerTick(float Dt)
 				if (P.Num() >= 3) { C->Yaw = C->YawGoal = FCString::Atof(*P[0]); C->Pitch = C->PitchGoal = FCString::Atof(*P[1]); C->Dist = C->DistGoal = FCString::Atof(*P[2]) * 100.f; }
 			}
 			if (FParse::Param(FCommandLine::Get(), TEXT("world_nomini"))) C->bMiniature = false;
+			if (FParse::Param(FCommandLine::Get(), TEXT("world_fp"))) bFirstPerson = true;   // v2.5 test: first person
 			if (!ShotPath.IsEmpty()) bHelp = false;
 		}
 		if (!ShotPath.IsEmpty())
@@ -379,8 +380,8 @@ void AWorldPlayerController::SyncView()
 			const float WorldYaw = C->bFirstPerson ? (C->bFpRelative && Car.IsValid() ? Car->Yaw + C->LookYaw : C->LookYaw) : C->Yaw;
 			C->FpTarget = T;
 			C->bFpRelative = bCar;
-			// driver's eyes (left seat, actor = box centre 95 cm up) or the figure's eyes (actor = capsule centre 100 cm up)
-			C->FpOffset = bCar ? FVector(-25.f, -36.f, 47.f) : FVector(0.f, 0.f, 58.f);
+			// driver's eyes (over the bonnet, actor = box centre 95 cm up) or the figure's eyes (actor = capsule centre 100 cm up)
+			C->FpOffset = bCar ? FVector(78.f, -30.f, 44.f) : FVector(0.f, 0.f, 58.f);   // car: just in front of the windscreen (the toy has no inside)
 			C->LookYaw = bCar ? 0.f : (C->bFirstPerson ? WorldYaw : T->GetActorRotation().Yaw);
 			C->LookPitch = bCar ? 0.f : -6.f;
 			bFpTargetCar = bCar;

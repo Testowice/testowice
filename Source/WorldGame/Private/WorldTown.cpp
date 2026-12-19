@@ -5,6 +5,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Components/CapsuleComponent.h"
+#include "Misc/CommandLine.h"
 
 namespace
 {
@@ -187,6 +188,17 @@ void AWorldTown::Tick(float Dt)
 	Dt = FMath::Min(Dt, 0.05f);
 	TickCars(Dt);
 	TickWalkers(Dt);
+	// test runs: how the traffic flows
+	static double NextLog = 5.0;
+	if (GetWorld()->GetRealTimeSeconds() > NextLog && FCString::Strifind(FCommandLine::Get(), TEXT("-world_shot=")))
+	{
+		NextLog += 5.0;
+		int32 Stopped = 0, Ghosts = 0; float Sum = 0.f;
+		for (const FCar& C : Cars) { Stopped += C.Speed < 20.f; Ghosts += C.Ghost > 0.f; Sum += C.Speed; }
+		int32 Idle = 0;
+		for (const FWalker& Wk : Walkers) Idle += Wk.Stuck > 1.f;
+		UE_LOG(LogTemp, Log, TEXT("WORLDTOWN t=%.0f cars stopped %d ghost %d mean %.0f km/h, walkers stuck %d"), GetWorld()->GetRealTimeSeconds(), Stopped, Ghosts, Cars.Num() ? Sum / Cars.Num() * 0.036f : 0.f, Idle);
+	}
 }
 
 void AWorldTown::TickCars(float Dt)

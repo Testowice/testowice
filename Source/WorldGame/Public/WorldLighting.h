@@ -39,10 +39,10 @@ public:
 	/** real seconds for a whole day */
 	UPROPERTY(EditAnywhere, Category = "World|Light") float DayLengthSec = 960.f;
 	UPROPERTY(EditAnywhere, Category = "World|Light") float SunLux = 7.f;
-	UPROPERTY(EditAnywhere, Category = "World|Light") float MoonLux = 0.3f;
+	UPROPERTY(EditAnywhere, Category = "World|Light") float MoonLux = 0.22f;
 	UPROPERTY(EditAnywhere, Category = "World|Light") float NightFillLux = 0.07f;
 	UPROPERTY(EditAnywhere, Category = "World|Light") float DayExposure = -0.7f;
-	UPROPERTY(EditAnywhere, Category = "World|Light") float NightExposure = 1.5f;
+	UPROPERTY(EditAnywhere, Category = "World|Light") float NightExposure = 0.6f;
 	UPROPERTY(EditAnywhere, Category = "World|Light") float LampCandela = 30.f;
 
 	float Hour = 10.f;
