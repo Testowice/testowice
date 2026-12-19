@@ -43,7 +43,7 @@ namespace WorldToy
 		if (!W) return Fallback;
 		FHitResult H;
 		FCollisionQueryParams Q(SCENE_QUERY_STAT(WorldToyGround), false, Ignore);
-		const FVector A(XY.X, XY.Y, FromZ + 30.f), B(XY.X, XY.Y, FromZ - 1500.f);
+		const FVector A(XY.X, XY.Y, FromZ + 30.f), B(XY.X, XY.Y, FromZ - 4000.f);
 		if (W->LineTraceSingleByObjectType(H, A, B, FCollisionObjectQueryParams(ECC_WorldStatic), Q)) return H.ImpactPoint.Z;
 		return Fallback;
 	}

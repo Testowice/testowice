@@ -7,6 +7,7 @@
 #include "WorldCar.h"
 #include "WorldPerson.h"
 #include "EngineUtils.h"
+#include "WorldToyKit.h"
 #include "Engine/World.h"
 
 AWorldGameMode::AWorldGameMode()
@@ -41,6 +42,7 @@ void AWorldGameMode::StartPlay()
 		const int32 k2 = k + 1 < D->RoadsAlongY.Num() ? k + 1 : k - 1;
 		At = FVector2D((D->RoadsAlongY[k] + D->RoadsAlongY[k2]) * 0.5f, BestY - D->RoadWidth * 0.2f);
 	}
+	if (D) UE_LOG(LogTemp, Log, TEXT("WORLDSTART at %.0f %.0f surface %.0f terrain %.0f trace %.0f"), At.X, At.Y, D->SurfaceZ(At), D->TerrainZ(At), WorldToy::GroundZ(W, At, 3000.f, -99999.f, nullptr));
 	if (!TActorIterator<AWorldCar>(W))
 		if (AWorldCar* Car = W->SpawnActor<AWorldCar>(FVector(At.X, At.Y, 200.f), FRotator::ZeroRotator)) Car->PlaceAt(At, 0.f);
 	if (!TActorIterator<AWorldPerson>(W))
