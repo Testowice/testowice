@@ -12,6 +12,8 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "Misc/App.h"
+#include "Engine/Texture2D.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -108,7 +110,8 @@ void AWorldHUD::DrawHUD()
 			Canvas->DrawText(MF, T, At.X - W * 0.5f, At.Y - H);
 		}
 	}
-	if (PC->bMinimap) DrawMinimap(PC);
+	if (PC->bTitle && !PC->bMenu) { DrawTitle(PC); return; }
+	if (PC->bMinimap && !PC->bTitle) DrawMinimap(PC);
 	// v2.9.1 fps counter (menu option), top right
 	if (PC->bShowFps)
 	{
@@ -128,20 +131,20 @@ void AWorldHUD::DrawHUD()
 	const AWorldCameraPawn* C = Cast<AWorldCameraPawn>(PC->GetPawn());
 	UFont* F = GEngine->GetSmallFont();
 	const TCHAR* CarL[] = {
-		TEXT("TESTOWICE  v2.9.3  IN THE CAR  (H hides this)"),
+		TEXT("TESTOWICE  v2.9.4  IN THE CAR  (H hides this)"),
 		TEXT("W / S  gas, brake, reverse     A / D  steer     Shift  faster     Space  handbrake     B  horn"),
 		TEXT("Z / C  indicator left / right     X  hazard lights     Tab  get out     Backspace  back on the wheels     G  repair dents"),
 		TEXT("V  first / third person     RMB drag  look / orbit     wheel  zoom     Home  reset view     N  +12 hours     M  minimap     Esc  menu"),
 	};
 	const TCHAR* PersonL[] = {
-		TEXT("TESTOWICE  v2.9.3  ON FOOT  (H hides this)"),
+		TEXT("TESTOWICE  v2.9.4  ON FOOT  (H hides this)"),
 		TEXT("WASD  walk     Shift  run     LMB on the ground  walk there (around houses)"),
 		TEXT("Tab  get in (at the driver's door, left side)     LMB on the car  walk to it and get in"),
 		TEXT("V  first / third person     RMB drag  look / orbit     Q / E  turn     wheel  zoom     Home  reset view"),
 		TEXT("N  +12 hours     T  miniature blur     M  minimap     Esc  menu"),
 	};
 	const TCHAR* Free[] = {
-		TEXT("TESTOWICE  v2.9.3  (H hides this)"),
+		TEXT("TESTOWICE  v2.9.4  (H hides this)"),
 		TEXT("WASD / arrows  pan     Q / E  turn     R / F  tilt     RMB drag  orbit     wheel  zoom     N  +12 hours     Esc  menu"),
 	};
 	TArray<const TCHAR*> Lines;
@@ -314,4 +317,64 @@ void AWorldHUD::DrawMenu(const AWorldPlayerController* PC)
 	Canvas->SetDrawColor(FColor(150, 160, 170));
 	Canvas->DrawText(Sm, TEXT("strzalki gora / dol  wybor     lewo / prawo, Enter  zmiana"), X, Canvas->ClipY - 58.f * K, K, K);
 	Canvas->DrawText(Sm, TEXT("klik myszka na wierszu  zmiana     Esc  powrot do gry"), X, Canvas->ClipY - 40.f * K, K, K);
+}
+
+AWorldHUD::AWorldHUD()
+{
+	static ConstructorHelpers::FObjectFinder<UTexture2D> T(TEXT("/Game/World/Signs/T_Sign_Entry.T_Sign_Entry"));
+	SignTex = T.Object;
+}
+
+void AWorldHUD::DrawTitle(const AWorldPlayerController* PC)
+{
+	// the town board in the middle (the author's E-17a), three buttons under it, a light veil so they read over the town
+	const float K = FMath::Max(1.f, Canvas->ClipY / 720.f);
+	FCanvasTileItem Veil(FVector2D(0.f, 0.f), FVector2D(Canvas->ClipX, Canvas->ClipY), FLinearColor(0.f, 0.f, 0.f, 0.18f));
+	Veil.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Veil);
+	const float Cx = Canvas->ClipX * 0.5f;
+	float Y = Canvas->ClipY * 0.16f;
+	const FString Name = WorldTownName();
+	if (SignTex && Name == TEXT("TESTOWICE"))
+	{
+		const float W = FMath::Min(Canvas->ClipX * 0.5f, 620.f * K), H = W * 795.f / 1800.f;
+		FCanvasTileItem Sh(FVector2D(Cx - W * 0.5f + 6.f * K, Y + 8.f * K), FVector2D(W, H), FLinearColor(0.f, 0.f, 0.f, 0.35f));
+		Sh.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Sh);
+		FCanvasTileItem S(FVector2D(Cx - W * 0.5f, Y), SignTex->GetResource(), FVector2D(W, H), FLinearColor::White);
+		S.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(S);
+		Y += H + 44.f * K;
+	}
+	else
+	{
+		float W = 0, H = 0;
+		Canvas->StrLen(GEngine->GetLargeFont(), Name, W, H);
+		Canvas->SetDrawColor(FColor::White);
+		Canvas->DrawText(GEngine->GetLargeFont(), Name, Cx - W * K * 1.5f, Y, K * 3.f, K * 3.f);
+		Y += H * K * 3.f + 44.f * K;
+	}
+	const TCHAR* Labels[] = { TEXT("Graj"), TEXT("Opcje"), TEXT("Wyjdz") };
+	UFont* F = GEngine->GetMediumFont();
+	const float BW = 300.f * K, BH = 52.f * K, Fk = K * 1.6f;
+	PC->TitleBoxes.SetNum(3);
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const FBox2D Box(FVector2D(Cx - BW * 0.5f, Y), FVector2D(Cx + BW * 0.5f, Y + BH));
+		PC->TitleBoxes[i] = Box;
+		const bool bSel = i == PC->TitleSel;
+		FCanvasTileItem B(Box.Min, Box.GetSize(), bSel ? FLinearColor(0.0f, 0.53f, 0.28f, 0.95f) : FLinearColor(1.f, 1.f, 1.f, 0.88f));
+		B.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(B);
+		float W = 0, H = 0;
+		Canvas->StrLen(F, Labels[i], W, H);
+		Canvas->SetDrawColor(bSel ? FColor::White : FColor(20, 40, 28));
+		Canvas->DrawText(F, Labels[i], Cx - W * Fk * 0.5f, Y + (BH - H * Fk) * 0.5f, Fk, Fk);
+		Y += BH + 14.f * K;
+	}
+	Canvas->SetDrawColor(FColor(235, 235, 235));
+	const FString Hint = TEXT("strzalki i Enter albo myszka");
+	float W = 0, H = 0;
+	Canvas->StrLen(GEngine->GetSmallFont(), Hint, W, H);
+	Canvas->DrawText(GEngine->GetSmallFont(), Hint, Cx - W * K * 0.5f, Y + 10.f * K, K, K);
 }

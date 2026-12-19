@@ -33,6 +33,9 @@ AWorldPlayerController::AWorldPlayerController()
 void AWorldPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	// v2.9.4 test runs skip the start screen (-world_title shows it anyway)
+	const TCHAR* Cl = FCommandLine::Get();
+	if ((FCString::Strifind(Cl, TEXT("-world_shot=")) || FCString::Strifind(Cl, TEXT("-world_mode=")) || FCString::Strifind(Cl, TEXT("-world_crash="))) && !FParse::Param(Cl, TEXT("world_title"))) bTitle = false;
 	FInputModeGameAndUI InMode;
 	InMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	InMode.SetHideCursorDuringCapture(false);
@@ -100,13 +103,19 @@ void AWorldPlayerController::SetupInputComponent()
 		InputComponent->KeyBindings.Add(B);
 	};
 	BindP(EKeys::Escape, [this]() { SetMenu(!bMenu); });
-	BindP(EKeys::Up, [this]() { if (bMenu) { TArray<TPair<FString, FString>> R; MenuRows(R); MenuSel = (MenuSel + R.Num() - 1) % R.Num(); } });
-	BindP(EKeys::Down, [this]() { if (bMenu) { TArray<TPair<FString, FString>> R; MenuRows(R); MenuSel = (MenuSel + 1) % R.Num(); } });
+	BindP(EKeys::Up, [this]() { if (bTitle && !bMenu) { TitleSel = (TitleSel + 2) % 3; return; } if (bMenu) { TArray<TPair<FString, FString>> R; MenuRows(R); MenuSel = (MenuSel + R.Num() - 1) % R.Num(); } });
+	BindP(EKeys::Down, [this]() { if (bTitle && !bMenu) { TitleSel = (TitleSel + 1) % 3; return; } if (bMenu) { TArray<TPair<FString, FString>> R; MenuRows(R); MenuSel = (MenuSel + 1) % R.Num(); } });
 	BindP(EKeys::Left, [this]() { if (bMenu) MenuChange(MenuSel, -1); });
 	BindP(EKeys::Right, [this]() { if (bMenu) MenuChange(MenuSel, 1); });
-	BindP(EKeys::Enter, [this]() { if (bMenu) MenuChange(MenuSel, 1); });
+	BindP(EKeys::Enter, [this]() { if (bMenu) MenuChange(MenuSel, 1); else if (bTitle) TitlePick(TitleSel); });
 	BindP(EKeys::LeftMouseButton, [this]()
 	{
+		if (bTitle && !bMenu)
+		{
+			const FVector2D Mt = Mouse();
+			for (int32 i = 0; i < TitleBoxes.Num(); ++i) if (TitleBoxes[i].IsInside(Mt)) { TitleSel = i; TitlePick(i); }
+			return;
+		}
 		if (!bMenu) { Click(); return; }
 		const FVector2D M = Mouse();
 		for (int32 i = 0; i < MenuBoxes.Num(); ++i) if (MenuBoxes[i].IsInside(M)) { MenuSel = i; MenuChange(i, 1); return; }
@@ -353,6 +362,16 @@ void AWorldPlayerController::PlayerTick(float Dt)
 		if (FCString::Strifind(FCommandLine::Get(), TEXT("-world_view="))) C->DistGoal = KeepDist;   // test views keep their distance
 		if (!FCString::Strifind(FCommandLine::Get(), TEXT("-world_shot=")) && !FCString::Strifind(FCommandLine::Get(), TEXT("-world_view="))) C->DistGoal = 2600.f;
 	}
+	// v2.9.4 start screen (author ok 2026-12-19): a slow flight round the town until Graj; nothing else moves the camera
+	if (bTitle)
+	{
+		TitleT += Dt;
+		C->FocusGoal = FVector(3000.f * FMath::Cos(TitleT * 0.05f), 3000.f * FMath::Sin(TitleT * 0.05f), 0.f);
+		C->YawGoal = C->Yaw = 45.f + TitleT * 3.f;
+		C->PitchGoal = -26.f;
+		C->DistGoal = 11000.f;
+		return;
+	}
 	if (Mode == EWorldMode::Car && !Car.IsValid()) Mode = EWorldMode::Free;
 	if (Mode == EWorldMode::Person && !Person.IsValid()) Mode = EWorldMode::Free;
 	if (bEnterOnArrive && Mode == EWorldMode::Person && NearCar() && Person.IsValid() && !Person->IsWalking()) ToggleCar();
@@ -529,6 +548,18 @@ void AWorldPlayerController::MenuRows(TArray<TPair<FString, FString>>& Out) cons
 	Out.Add({ TEXT("Glosnosc"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Volume * 100.f)) });
 	Out.Add({ TEXT("Wroc do gry"), TEXT("Esc") });
 	Out.Add({ TEXT("Wyjdz z gry"), TEXT("") });
+}
+
+void AWorldPlayerController::TitlePick(int32 i)
+{
+	if (i == 0)
+	{
+		bTitle = false;
+		bFollow = true;
+		if (AWorldCameraPawn* C = Cam()) { C->ResetView(); C->DistGoal = Mode == EWorldMode::Car ? 3800.f : 2200.f; C->PitchGoal = -40.f; }
+	}
+	else if (i == 1) SetMenu(true);
+	else UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
 }
 
 void AWorldPlayerController::SetMenu(bool b)

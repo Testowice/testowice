@@ -58,6 +58,12 @@ public:
 	bool NearCar() const;
 
 	// v2.9.1 (author "stworz menu z opcjami - panel po lewej stronie"): options panel on the left, Esc opens / closes, the game pauses
+	/** v2.9.4 start screen: Graj, Opcje, Wyjdz over a flight round the town */
+	bool bTitle = true;
+	int32 TitleSel = 0;
+	float TitleT = 0.f;
+	mutable TArray<FBox2D> TitleBoxes;
+	void TitlePick(int32 i);
 	bool bMenu = false;
 	int32 MenuSel = 0;
 	bool bShowFps = false;

@@ -16,4 +16,9 @@ private:
 	void DrawMinimap(const class AWorldPlayerController* PC);
 	/** v2.9.1 options menu: a panel on the left (Esc) */
 	void DrawMenu(const class AWorldPlayerController* PC);
+	/** v2.9.4 start screen: the town board and Graj / Opcje / Wyjdz */
+	void DrawTitle(const class AWorldPlayerController* PC);
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> SignTex;
+public:
+	AWorldHUD();
 };
