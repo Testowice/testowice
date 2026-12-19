@@ -50,6 +50,10 @@ public:
 	static float NightNow;
 	/** N: run the clock fast for 12 hours */
 	void SkipHalfDay();
+	/** v2.9.1 menu: jump to an hour now (works while paused) */
+	void SetHour(float H) { Hour = FMath::Fmod(H + 24.f, 24.f); SkipLeft = 0.f; Apply(); }
+	/** v2.9.1 menu: the clock runs (false = the hour stays) */
+	bool bClockRuns = true;
 	FString ClockText() const;
 
 private:

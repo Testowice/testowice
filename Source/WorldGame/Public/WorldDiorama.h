@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "WorldDiorama.generated.h"
 
 class UStaticMesh;
@@ -31,6 +33,14 @@ struct FWorldObstacle
  * a glow flag (custom data 3: lit window / lamp at night, see SetNight). Rebuilt from Seed in OnConstruction
  * (editor) and BeginPlay (cooked game). The actor is expected at the origin.
  */
+/** v2.9.1 the town's name, the one place to change it (town signs, menu, help); -world_town=Name overrides it */
+inline FString WorldTownName()
+{
+	FString N = TEXT("Testowice");   // author 2026-12-19
+	FParse::Value(FCommandLine::Get(), TEXT("-world_town="), N);
+	return N.ToUpper();
+}
+
 UCLASS()
 class WORLDGAME_API AWorldDiorama : public AActor
 {
@@ -164,6 +174,8 @@ private:
 	struct FFoot { FVector2D C; float Yaw; };
 	TArray<FFoot> Footbridges;
 	void BuildNav(float Radius);
+	/** v2.9.1 the town sign texts (WorldTownName) */
+	UPROPERTY(Transient) TArray<TObjectPtr<class UTextRenderComponent>> SignTexts;
 	int32 NavIndex(const FVector2D& P) const;
 	FVector2D NavPoint(int32 I) const;
 	bool NavLine(const FVector2D& A, const FVector2D& B) const;

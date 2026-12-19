@@ -9,6 +9,7 @@
 #include "Algo/Reverse.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Misc/CommandLine.h"
+#include "Components/TextRenderComponent.h"
 #include "Misc/Parse.h"
 
 namespace
@@ -60,27 +61,42 @@ namespace Tone
 {
 	// v2.3 (author "dodaj troche odcienia, nic nie widac"): soft greys and light tints on the white clay, multiplied with
 	// the clay colour in M_WorldToy (per-instance custom data 0..2), so ground, roads, walls, roofs and trees read apart
-	const FLinearColor Ground(0.86f, 0.86f, 0.84f);
-	const FLinearColor Earth(0.70f, 0.66f, 0.60f);      // v2.5 slab sides
-	const FLinearColor Plinth(0.55f, 0.53f, 0.50f);
-	const FLinearColor Road(0.62f, 0.62f, 0.63f);
-	const FLinearColor Pavement(0.84f, 0.83f, 0.81f);   // v2.5
-	const FLinearColor Wall(1.15f, 1.15f, 1.14f);
-	const FLinearColor Roof(0.70f, 0.58f, 0.52f);
-	const FLinearColor Chimney(0.62f, 0.56f, 0.52f);
-	const FLinearColor Door(0.58f, 0.50f, 0.45f);
-	const FLinearColor Glass(0.40f, 0.44f, 0.50f);
-	const FLinearColor Water(0.56f, 0.70f, 0.86f);
-	const FLinearColor Trunk(0.62f, 0.54f, 0.46f);
-	const FLinearColor Birch(1.10f, 1.10f, 1.06f);
-	const FLinearColor Crown(0.74f, 0.88f, 0.70f);
-	const FLinearColor Pine(0.66f, 0.80f, 0.66f);
-	const FLinearColor Poplar(0.80f, 0.90f, 0.68f);
-	const FLinearColor Leaf(0.86f, 0.92f, 0.72f);       // birch leaves
-	const FLinearColor Bush(0.70f, 0.84f, 0.68f);
-	const FLinearColor Wood(0.84f, 0.74f, 0.62f);
-	const FLinearColor Stone(0.80f, 0.78f, 0.74f);
-	const FLinearColor Rock(0.70f, 0.70f, 0.68f);
+	FLinearColor Ground(0.86f, 0.86f, 0.84f);
+	FLinearColor Earth(0.70f, 0.66f, 0.60f);      // v2.5 slab sides
+	FLinearColor Plinth(0.55f, 0.53f, 0.50f);
+	FLinearColor Road(0.62f, 0.62f, 0.63f);
+	FLinearColor Pavement(0.84f, 0.83f, 0.81f);   // v2.5
+	FLinearColor Wall(1.15f, 1.15f, 1.14f);
+	FLinearColor Roof(0.70f, 0.58f, 0.52f);
+	FLinearColor Chimney(0.62f, 0.56f, 0.52f);
+	FLinearColor Door(0.58f, 0.50f, 0.45f);
+	FLinearColor Glass(0.40f, 0.44f, 0.50f);
+	FLinearColor Water(0.56f, 0.70f, 0.86f);
+	FLinearColor Trunk(0.62f, 0.54f, 0.46f);
+	FLinearColor Birch(1.10f, 1.10f, 1.06f);
+	FLinearColor Crown(0.74f, 0.88f, 0.70f);
+	FLinearColor Pine(0.66f, 0.80f, 0.66f);
+	FLinearColor Poplar(0.80f, 0.90f, 0.68f);
+	FLinearColor Leaf(0.86f, 0.92f, 0.72f);       // birch leaves
+	FLinearColor Bush(0.70f, 0.84f, 0.68f);
+	FLinearColor Wood(0.84f, 0.74f, 0.62f);
+	FLinearColor Stone(0.80f, 0.78f, 0.74f);
+	FLinearColor Rock(0.70f, 0.70f, 0.68f);
+
+	// v2.9.1 (author "kolory?? maja byc biale?"): a bright toy palette by default; -world_clay keeps the white clay.
+	// Values multiply the clay (0.82), so a tint of 1.22 is the colour itself.
+	bool bColour = true;
+	const FLinearColor Walls[] = { {1.18f, 1.08f, 0.88f}, {1.20f, 1.04f, 0.62f}, {0.78f, 0.96f, 1.13f}, {1.17f, 0.85f, 0.82f}, {0.86f, 1.08f, 0.90f}, {1.17f, 1.17f, 1.14f}, {1.20f, 0.92f, 0.66f} };
+	const FLinearColor Roofs[] = { {0.92f, 0.38f, 0.26f}, {0.40f, 0.45f, 0.55f}, {0.72f, 0.24f, 0.21f}, {0.56f, 0.38f, 0.28f}, {0.28f, 0.55f, 0.58f} };
+	void UseColour()
+	{
+		Ground = {0.52f, 0.78f, 0.38f}; Earth = {0.70f, 0.52f, 0.36f}; Plinth = {0.62f, 0.60f, 0.58f};
+		Road = {0.42f, 0.43f, 0.47f}; Pavement = {0.92f, 0.90f, 0.86f};
+		Roof = Roofs[0]; Chimney = {0.74f, 0.40f, 0.31f}; Door = {0.26f, 0.50f, 0.38f}; Glass = {0.42f, 0.56f, 0.72f};
+		Water = {0.34f, 0.68f, 1.05f}; Trunk = {0.56f, 0.40f, 0.28f}; Birch = {1.15f, 1.15f, 1.10f};
+		Crown = {0.48f, 0.82f, 0.34f}; Pine = {0.26f, 0.56f, 0.32f}; Poplar = {0.64f, 0.88f, 0.32f}; Leaf = {0.76f, 0.98f, 0.40f}; Bush = {0.40f, 0.72f, 0.32f};
+		Wood = {0.98f, 0.76f, 0.52f}; Stone = {0.92f, 0.88f, 0.78f}; Rock = {0.72f, 0.70f, 0.66f};
+	}
 }
 
 AWorldDiorama::AWorldDiorama()
@@ -492,8 +508,11 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 		}
 	const float Floor = Hi + 40.f;
 	const FVector C(P.X, P.Y, Floor);
+	FRandomStream Hc(int32(P.X * 7.f + P.Y * 13.f));   // v2.9.1 colours from the place, not from R (same layout)
+	const FLinearColor WallT = Tone::bColour ? Tone::Walls[Hc.RandRange(0, UE_ARRAY_COUNT(Tone::Walls) - 1)] : Tone::Wall;
+	const FLinearColor RoofT = Tone::bColour ? Tone::Roofs[Hc.RandRange(0, UE_ARRAY_COUNT(Tone::Roofs) - 1)] : Tone::Roof;
 	Put(Cubes, FVector(P.X, P.Y, (Floor + Lo - 40.f) * 0.5f), Q, FVector((W + 24.f) / 100.f, (D + 24.f) / 100.f, (Floor - Lo + 40.f) / 100.f), Tone::Plinth);
-	Put(Cubes, C + FVector(0, 0, Wh * 0.5f), Q, FVector(W, D, Wh) / 100.f, Tone::Wall);
+	Put(Cubes, C + FVector(0, 0, Wh * 0.5f), Q, FVector(W, D, Wh) / 100.f, WallT);
 	Obstacles.Add({ P, FVector2D(W * 0.5f, D * 0.5f), Yaw, false, 0 });
 
 	// gable: the unit prism scaled to the house (any pitch)
@@ -501,9 +520,9 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 	if (!PrismMesh || !Prisms) Pitch = 45.f;
 	const float RidgeH = Half * FMath::Tan(FMath::DegreesToRadians(Pitch));
 	if (PrismMesh && Prisms)
-		Put(Prisms, C + FVector(0, 0, Wh), Q, FVector(W / 100.f, D / 100.f, RidgeH / 100.f), Tone::Wall);
+		Put(Prisms, C + FVector(0, 0, Wh), Q, FVector(W / 100.f, D / 100.f, RidgeH / 100.f), WallT);
 	else
-		Put(Cubes, C + FVector(0, 0, Wh), Q * FRotator(0, 0, 45).Quaternion(), FVector(W / 100.f, Half * UE_SQRT_2 / 100.f, Half * UE_SQRT_2 / 100.f), Tone::Wall);
+		Put(Cubes, C + FVector(0, 0, Wh), Q * FRotator(0, 0, 45).Quaternion(), FVector(W / 100.f, Half * UE_SQRT_2 / 100.f, Half * UE_SQRT_2 / 100.f), WallT);
 	const float Over = 45.f, T = 14.f;
 	const float Slope = FMath::Sqrt(Half * Half + RidgeH * RidgeH);
 	for (int32 s = -1; s <= 1; s += 2)
@@ -512,7 +531,7 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 		const FVector Normal = (s * Y * RidgeH + FVector::UpVector * Half).GetSafeNormal();
 		const FQuat Tilt = FRotationMatrix::MakeFromXY(X, UpSlope).ToQuat();
 		const FVector Mid = C + Y * (s * Half * 0.5f) + FVector(0, 0, Wh + RidgeH * 0.5f);
-		Put(Cubes, Mid + Normal * (T * 0.5f) - UpSlope * (Over * 0.5f), Tilt, FVector((W + 2 * Over) / 100.f, (Slope + Over) / 100.f, T / 100.f), Tone::Roof);
+		Put(Cubes, Mid + Normal * (T * 0.5f) - UpSlope * (Over * 0.5f), Tilt, FVector((W + 2 * Over) / 100.f, (Slope + Over) / 100.f, T / 100.f), RoofT);
 	}
 	Put(Cubes, C + X * (W * 0.28f) + Y * (Half * 0.35f) + FVector(0, 0, Wh + RidgeH * 0.75f), Q, FVector(0.6f, 0.6f, RidgeH / 100.f * 0.9f + 0.6f), Tone::Chimney);
 
@@ -568,6 +587,8 @@ void AWorldDiorama::House(const FVector2D& P, float Yaw, float W, float D, float
 
 void AWorldDiorama::Build()
 {
+	Tone::bColour = !FParse::Param(FCommandLine::Get(), TEXT("world_clay"));
+	if (Tone::bColour) Tone::UseColour();
 	TArray<UInstancedStaticMeshComponent*> All = { Cubes.Get(), Cylinders.Get(), Cones.Get(), Spheres.Get(), Prisms.Get(), PondWater.Get() };
 	for (UInstancedStaticMeshComponent* K : Kit) All.Add(K);
 	for (UInstancedStaticMeshComponent* C : All) if (C) { C->ClearInstances(); C->SetNumCustomDataFloats(4); }
@@ -898,6 +919,38 @@ void AWorldDiorama::Build()
 		Obstacles.Add({ P, FVector2D(80.f * Sz, 0.f), 0.f, true, 2 });
 		Used.Add({ P, 80 * Sz });
 		++i;
+	}
+	// v2.9.1 the town name (WorldTownName, author picks the name): white boards with a black rim where the road nearest the
+	// middle leaves the town, both ends, on the right-hand side for cars coming in
+	for (UTextRenderComponent* T : SignTexts) if (T) T->DestroyComponent();
+	SignTexts.Reset();
+	if (RoadsAlongX.Num() > 0)
+	{
+		float Yr = RoadsAlongX[0];
+		for (float V : RoadsAlongX) if (FMath::Abs(V) < FMath::Abs(Yr)) Yr = V;
+		for (int32 s = -1; s <= 1; s += 2)
+		{
+			// a car coming in drives toward the middle (direction -s along X) on its right: the +Y side when s = -1
+			const FVector2D P(s * H * 0.42f, Yr + s * -1.f * (RoadW * 0.5f + PavementWidth + 60.f));
+			const float Z = TerrainL(P.X, P.Y);
+			const FQuat Face = FRotator(0, s > 0 ? 0.f : 180.f, 0).Quaternion();   // board faces the car coming in
+			Put(Cylinders, FVector(P, Z + 120.f), I, FVector(0.08f, 0.08f, 2.4f), FLinearColor(0.35f, 0.35f, 0.36f));
+			Put(Cubes, FVector(P, Z + 215.f), Face, FVector(0.06f, 2.3f, 0.7f), FLinearColor(0.12f, 0.12f, 0.12f));
+			const FVector Fw = Face.GetAxisX();
+			Put(Cubes, FVector(P, Z + 215.f) + Fw * 2.f, Face, FVector(0.05f, 2.16f, 0.56f), FLinearColor(1.20f, 1.20f, 1.20f));
+			UTextRenderComponent* T = NewObject<UTextRenderComponent>(this);
+			T->SetupAttachment(RootComponent);
+			T->RegisterComponent();
+			T->SetWorldLocationAndRotation(FVector(P, Z + 215.f) + Fw * 5.f, Face);
+			T->SetText(FText::FromString(WorldTownName()));
+			T->SetHorizontalAlignment(EHTA_Center);
+			T->SetVerticalAlignment(EVRTA_TextCenter);
+			T->SetWorldSize(36.f);
+			T->SetTextRenderColor(FColor(15, 15, 15));
+			T->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			SignTexts.Add(T);
+			UE_LOG(LogTemp, Log, TEXT("WORLDLAND sign at %.0f %.0f m"), P.X / 100.f, P.Y / 100.f);
+		}
 	}
 	SetNight(Night);
 	{ UBodySetup* BS = Land->GetBodySetup(); UE_LOG(LogTemp, Log, TEXT("WORLDLAND physics state %d collision %d trimeshes %d flag %d sections %d world %s"), Land->IsPhysicsStateCreated() ? 1 : 0, int32(Land->GetCollisionEnabled()), BS ? BS->TriMeshGeometries.Num() : -1, BS ? int32(BS->CollisionTraceFlag.GetValue()) : -1, Land->GetNumSections(), GetWorld() ? *GetWorld()->GetName() : TEXT("-")); }

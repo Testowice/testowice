@@ -221,6 +221,16 @@ void AWorldCar::BeginPlay()
 	WorldToy::ApplyMats(SteeringWheel, Clay, Dark);
 	for (UStaticMeshComponent* Hd : Hands) Hd->SetMaterial(0, Clay);   // clay hands like the figure's
 	for (UStaticMeshComponent* Am : Arms) Am->SetMaterial(0, Dark);   // dark sleeves read against the white dash
+	// v2.9.1 the player's car is painted red outside (body and door; the cabin, wheels and hands stay clay)
+	if (!bKinematic && !FParse::Param(FCommandLine::Get(), TEXT("world_clay")))
+	{
+		UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(Clay->Parent, this);
+		Paint->CopyParameterOverrides(Clay);
+		Paint->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.78f, 0.13f, 0.10f));
+		Paint->SetScalarParameterValue(TEXT("Roughness"), 0.45f);
+		for (UStaticMeshComponent* Pm : { BodyMesh.Get(), Door.Get() })
+			for (int32 s = 0; s < Pm->GetNumMaterials(); ++s) if (Pm->GetMaterial(s) == Clay) Pm->SetMaterial(s, Paint);
+	}
 	if (GlassMaterial)
 	{
 		const int32 Gi = Cockpit->GetMaterialIndex(TEXT("Glass"));

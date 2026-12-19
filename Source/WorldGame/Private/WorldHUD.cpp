@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "Misc/App.h"
 
 namespace
 {
@@ -108,25 +109,40 @@ void AWorldHUD::DrawHUD()
 		}
 	}
 	if (PC->bMinimap) DrawMinimap(PC);
+	// v2.9.1 fps counter (menu option), top right
+	if (PC->bShowFps)
+	{
+		static float Smooth = 60.f;
+		const float Dt = GetWorld()->GetDeltaSeconds() > 0.f ? FApp::GetDeltaTime() : FApp::GetDeltaTime();
+		if (Dt > 0.f) Smooth = FMath::Lerp(Smooth, 1.f / Dt, 0.05f);
+		const FString T = FString::Printf(TEXT("%.0f FPS"), Smooth);
+		float W = 0, H = 0;
+		Canvas->StrLen(GEngine->GetMediumFont(), T, W, H);
+		Canvas->SetDrawColor(FColor(20, 20, 20, 180));
+		Canvas->DrawText(GEngine->GetMediumFont(), T, Canvas->ClipX - W - 15.f, 15.f);
+		Canvas->SetDrawColor(FColor::White);
+		Canvas->DrawText(GEngine->GetMediumFont(), T, Canvas->ClipX - W - 16.f, 14.f);
+	}
+	if (PC->bMenu) { DrawMenu(PC); return; }
 	if (!PC->bHelp) return;
 	const AWorldCameraPawn* C = Cast<AWorldCameraPawn>(PC->GetPawn());
 	UFont* F = GEngine->GetSmallFont();
 	const TCHAR* CarL[] = {
-		TEXT("WORLD  v2.5  IN THE CAR  (H hides this)"),
+		TEXT("WORLD  v2.9.1  IN THE CAR  (H hides this)"),
 		TEXT("W / S  gas, brake, reverse     A / D  steer     Shift  faster     Space  handbrake     B  horn"),
 		TEXT("Z / C  indicator left / right     X  hazard lights     Tab  get out     Backspace  back on the wheels     G  repair dents"),
-		TEXT("V  first / third person     RMB drag  look / orbit     wheel  zoom     Home  reset view     N  +12 hours     M  minimap"),
+		TEXT("V  first / third person     RMB drag  look / orbit     wheel  zoom     Home  reset view     N  +12 hours     M  minimap     Esc  menu"),
 	};
 	const TCHAR* PersonL[] = {
-		TEXT("WORLD  v2.5  ON FOOT  (H hides this)"),
+		TEXT("WORLD  v2.9.1  ON FOOT  (H hides this)"),
 		TEXT("WASD  walk     Shift  run     LMB on the ground  walk there (around houses)"),
 		TEXT("Tab  get in (at the driver's door, left side)     LMB on the car  walk to it and get in"),
 		TEXT("V  first / third person     RMB drag  look / orbit     Q / E  turn     wheel  zoom     Home  reset view"),
-		TEXT("N  +12 hours     T  miniature blur     M  minimap     Esc  quit"),
+		TEXT("N  +12 hours     T  miniature blur     M  minimap     Esc  menu"),
 	};
 	const TCHAR* Free[] = {
-		TEXT("WORLD  v2.5  (H hides this)"),
-		TEXT("WASD / arrows  pan     Q / E  turn     R / F  tilt     RMB drag  orbit     wheel  zoom     N  +12 hours"),
+		TEXT("WORLD  v2.9.1  (H hides this)"),
+		TEXT("WASD / arrows  pan     Q / E  turn     R / F  tilt     RMB drag  orbit     wheel  zoom     N  +12 hours     Esc  menu"),
 	};
 	TArray<const TCHAR*> Lines;
 	if (PC->Mode == EWorldMode::Car) Lines.Append(CarL, UE_ARRAY_COUNT(CarL));
@@ -243,4 +259,59 @@ void AWorldHUD::DrawMinimap(const AWorldPlayerController* PC)
 	const FVector2D N = M.Centre + FVector2D(FVector2D::DotProduct(FVector2D(1, 0), M.Right), -FVector2D::DotProduct(FVector2D(1, 0), M.Fwd)) * (Px * 0.5f - 10.f);
 	Canvas->SetDrawColor(FColor(255, 255, 255));
 	Canvas->DrawText(GEngine->GetSmallFont(), TEXT("N"), N.X - 4.f, N.Y - 7.f);
+	// v2.9.1 the town name above the map
+	Canvas->SetDrawColor(FColor(20, 20, 20, 180));
+	Canvas->DrawText(GEngine->GetSmallFont(), WorldTownName(), M.Min.X + 1.f, M.Min.Y - 21.f);
+	Canvas->SetDrawColor(FColor::White);
+	Canvas->DrawText(GEngine->GetSmallFont(), WorldTownName(), M.Min.X, M.Min.Y - 22.f);
+}
+
+void AWorldHUD::DrawMenu(const AWorldPlayerController* PC)
+{
+	const float K = FMath::Max(1.f, Canvas->ClipY / 720.f) * 1.25f;   // text scale: the engine fonts are small on big screens
+	// a dark see-through panel down the left side, title, one row per option (label left, value right)
+	const float Wd = FMath::Clamp(Canvas->ClipX * 0.28f, 340.f * K, 900.f);
+	FCanvasTileItem Bg(FVector2D(0.f, 0.f), FVector2D(Wd, Canvas->ClipY), FLinearColor(0.04f, 0.05f, 0.07f, 0.78f));
+	Bg.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Bg);
+	UFont* Big = GEngine->GetLargeFont();
+	UFont* Mid = GEngine->GetMediumFont();
+	UFont* Sm = GEngine->GetSmallFont();
+	float X = 32.f * K, Y = 40.f * K;
+	Canvas->SetDrawColor(FColor::White);
+	Canvas->DrawText(Big, WorldTownName(), X, Y, K, K);
+	Y += 40.f * K;
+	Canvas->SetDrawColor(FColor(170, 180, 190));
+	Canvas->DrawText(Sm, TEXT("MENU  -  gra wstrzymana"), X, Y, K, K);
+	Y += 34.f * K;
+	TArray<TPair<FString, FString>> Rows;
+	PC->MenuRows(Rows);
+	PC->MenuBoxes.SetNum(Rows.Num());
+	const float RowH = 30.f * K;
+	for (int32 i = 0; i < Rows.Num(); ++i)
+	{
+		if (i == Rows.Num() - 2) Y += 14.f * K;   // a gap before "back" and "quit"
+		const FBox2D Box(FVector2D(16.f, Y - 5.f * K), FVector2D(Wd - 16.f, Y + RowH - 8.f * K));
+		PC->MenuBoxes[i] = Box;
+		if (i == PC->MenuSel)
+		{
+			FCanvasTileItem Hi(Box.Min, Box.GetSize(), FLinearColor(0.95f, 0.62f, 0.20f, 0.85f));
+			Hi.BlendMode = SE_BLEND_Translucent;
+			Canvas->DrawItem(Hi);
+		}
+		Canvas->SetDrawColor(i == PC->MenuSel ? FColor(20, 20, 20) : FColor(235, 235, 235));
+		Canvas->DrawText(Mid, Rows[i].Key, X, Y, K, K);
+		if (!Rows[i].Value.IsEmpty())
+		{
+			const FString V = i < Rows.Num() - 2 ? FString::Printf(TEXT("<  %s  >"), *Rows[i].Value) : Rows[i].Value;
+			float W = 0, H = 0;
+			Canvas->StrLen(Mid, V, W, H); W *= K;
+			Canvas->SetDrawColor(i == PC->MenuSel ? FColor(20, 20, 20) : FColor(255, 196, 110));
+			Canvas->DrawText(Mid, V, Wd - 32.f * K - W, Y, K, K);
+		}
+		Y += RowH;
+	}
+	Canvas->SetDrawColor(FColor(150, 160, 170));
+	Canvas->DrawText(Sm, TEXT("strzalki gora / dol  wybor     lewo / prawo, Enter  zmiana"), X, Canvas->ClipY - 58.f * K, K, K);
+	Canvas->DrawText(Sm, TEXT("klik myszka na wierszu  zmiana     Esc  powrot do gry"), X, Canvas->ClipY - 40.f * K, K, K);
 }

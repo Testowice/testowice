@@ -11,8 +11,8 @@
 namespace
 {
 	const FLinearColor CarTints[8] = {
-		FLinearColor(0.70f, 0.30f, 0.26f), FLinearColor(0.28f, 0.42f, 0.62f), FLinearColor(0.80f, 0.68f, 0.36f), FLinearColor(0.36f, 0.56f, 0.40f),
-		FLinearColor(0.62f, 0.62f, 0.66f), FLinearColor(0.82f, 0.80f, 0.74f), FLinearColor(0.50f, 0.36f, 0.52f), FLinearColor(0.30f, 0.56f, 0.58f) };
+		FLinearColor(0.85f, 0.55f, 0.12f), FLinearColor(0.16f, 0.36f, 0.72f), FLinearColor(0.90f, 0.76f, 0.22f), FLinearColor(0.22f, 0.56f, 0.32f),
+		FLinearColor(0.62f, 0.62f, 0.66f), FLinearColor(0.86f, 0.84f, 0.78f), FLinearColor(0.50f, 0.28f, 0.58f), FLinearColor(0.18f, 0.60f, 0.64f) };   // v2.9.1 brighter
 	const FLinearColor PeopleTints[8] = {
 		FLinearColor(0.75f, 0.52f, 0.46f), FLinearColor(0.48f, 0.58f, 0.72f), FLinearColor(0.78f, 0.72f, 0.50f), FLinearColor(0.52f, 0.66f, 0.54f),
 		FLinearColor(0.70f, 0.58f, 0.72f), FLinearColor(0.62f, 0.62f, 0.62f), FLinearColor(0.80f, 0.64f, 0.52f), FLinearColor(0.50f, 0.68f, 0.70f) };

@@ -56,6 +56,19 @@ public:
 	void Select(EWorldMode M);
 	void ToggleCar();
 	bool NearCar() const;
+
+	// v2.9.1 (author "stworz menu z opcjami - panel po lewej stronie"): options panel on the left, Esc opens / closes, the game pauses
+	bool bMenu = false;
+	int32 MenuSel = 0;
+	bool bShowFps = false;
+	float Volume = 1.f;
+	int32 MenuLook = -1;   // last picked time of day: 0 day, 1 sunset, 2 evening, 3 night (-1 none yet)
+	/** rows: label and value text */
+	void MenuRows(TArray<TPair<FString, FString>>& Out) const;
+	/** HUD writes each row's screen box (for the mouse) */
+	mutable TArray<FBox2D> MenuBoxes;
+	void MenuChange(int32 Row, int32 Dir);
+	void SetMenu(bool b);
 	/** how far out from the car's centre line (cm) on the driver's (left) side the figure can get in */
 	UPROPERTY(EditAnywhere, Category = "World|Toys") float EnterRange = 330.f;
 

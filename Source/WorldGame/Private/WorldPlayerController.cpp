@@ -21,6 +21,7 @@
 #include "UnrealClient.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "AudioDevice.h"
 
 AWorldPlayerController::AWorldPlayerController()
 {
@@ -76,7 +77,6 @@ void AWorldPlayerController::SetupInputComponent()
 	Bind(EKeys::Home, IE_Pressed, [this]() { if (AWorldCameraPawn* C = Cam()) { C->ResetView(); C->DistGoal = Mode == EWorldMode::Car ? 3800.f : 2200.f; } bFollow = true; });
 	Bind(EKeys::T, IE_Pressed, [this]() { if (AWorldCameraPawn* C = Cam()) C->bMiniature = !C->bMiniature; });
 	Bind(EKeys::H, IE_Pressed, [this]() { bHelp = !bHelp; });
-	Bind(EKeys::LeftMouseButton, IE_Pressed, [this]() { Click(); });
 	Bind(EKeys::Tab, IE_Pressed, [this]() { ToggleCar(); });   // v2.4: Tab in / out (was Space)
 	Bind(EKeys::BackSpace, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ResetUpright(); });
 	Bind(EKeys::G, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->Repair(); });   // v2.6 straighten the dents
@@ -91,11 +91,25 @@ void AWorldPlayerController::SetupInputComponent()
 	Bind(EKeys::X, IE_Pressed, [this]() { if (Mode == EWorldMode::Car && Car.IsValid()) Car->ToggleIndicator(2); });
 	Bind(EKeys::N, IE_Pressed, [this]() { TActorIterator<AWorldLighting> It(GetWorld()); if (It) It->SkipHalfDay(); });
 	Bind(EKeys::M, IE_Pressed, [this]() { bMinimap = !bMinimap; });
-	Bind(EKeys::Escape, IE_Pressed, [this]()
+	// v2.9.1 menu (works while paused): Esc open / close, arrows pick and change, Enter changes, LMB on a row changes
+	auto BindP = [this](const FKey& K, TFunction<void()> F)
 	{
-#if !WITH_EDITOR
-		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
-#endif
+		FInputKeyBinding B(FInputChord(K), IE_Pressed);
+		B.bExecuteWhenPaused = true;
+		B.KeyDelegate.GetDelegateForManualSet().BindLambda(MoveTemp(F));
+		InputComponent->KeyBindings.Add(B);
+	};
+	BindP(EKeys::Escape, [this]() { SetMenu(!bMenu); });
+	BindP(EKeys::Up, [this]() { if (bMenu) { TArray<TPair<FString, FString>> R; MenuRows(R); MenuSel = (MenuSel + R.Num() - 1) % R.Num(); } });
+	BindP(EKeys::Down, [this]() { if (bMenu) { TArray<TPair<FString, FString>> R; MenuRows(R); MenuSel = (MenuSel + 1) % R.Num(); } });
+	BindP(EKeys::Left, [this]() { if (bMenu) MenuChange(MenuSel, -1); });
+	BindP(EKeys::Right, [this]() { if (bMenu) MenuChange(MenuSel, 1); });
+	BindP(EKeys::Enter, [this]() { if (bMenu) MenuChange(MenuSel, 1); });
+	BindP(EKeys::LeftMouseButton, [this]()
+	{
+		if (!bMenu) { Click(); return; }
+		const FVector2D M = Mouse();
+		for (int32 i = 0; i < MenuBoxes.Num(); ++i) if (MenuBoxes[i].IsInside(M)) { MenuSel = i; MenuChange(i, 1); return; }
 	});
 }
 
@@ -211,6 +225,8 @@ void AWorldPlayerController::PlayerTick(float Dt)
 	// v2 toy tests: -world_mode=car|person, -world_drive=throttle,steer (held from 1 s), -world_walk=dxM,dyM (figure walks
 	// that far from where it stands, at 1 s); the view's distance/pitch still come from -world_view
 	static float TestThrottle = 0.f, TestSteer = 0.f;
+	static bool bTestMenu = FParse::Param(FCommandLine::Get(), TEXT("world_menu"));   // v2.9.1 test shot of the menu (not paused)
+	if (bTestMenu) { bTestMenu = false; bMenu = true; MenuSel = 1; }
 	static bool bTestDrive = false;
 	{
 		static FString ShotPath;
@@ -223,6 +239,7 @@ void AWorldPlayerController::PlayerTick(float Dt)
 			{
 				const float KeepDist = C->DistGoal;
 				if (S == TEXT("car") && Person.IsValid()) { Person->SetInCar(true); if (Car.IsValid()) Car->SetEngine(true); Select(EWorldMode::Car); }
+				if (S == TEXT("free")) Select(EWorldMode::Free);   // v2.9.1 test: camera stays where -world_view puts it
 				C->DistGoal = KeepDist;
 			}
 			if (FParse::Value(FCommandLine::Get(), TEXT("-world_drive="), S, false))
@@ -486,4 +503,63 @@ void AWorldPlayerController::TickSounds(float Dt)
 	// the ears are near the player (not up at the camera), so the town's cars sound right
 	const FVector Ear = C->bFirstPerson ? C->Camera->GetComponentLocation() : C->Focus + FVector(0, 0, 250.f);
 	SetAudioListenerOverride(nullptr, Ear, C->Camera->GetComponentRotation());
+}
+
+// ---------------------------------------------------------------- v2.9.1 options menu (left panel)
+
+namespace
+{
+	const TCHAR* LookNames[] = { TEXT("dzien"), TEXT("zachod"), TEXT("wieczor"), TEXT("noc") };
+	const float LookHours[] = { 12.f, 17.f, 18.4f, 23.f };
+	const TCHAR* OnOff(bool b) { return b ? TEXT("wl") : TEXT("wyl"); }
+}
+
+void AWorldPlayerController::MenuRows(TArray<TPair<FString, FString>>& Out) const
+{
+	Out.Reset();
+	const AWorldCameraPawn* C = Cast<AWorldCameraPawn>(GetPawn());
+	TActorIterator<AWorldLighting> Li(GetWorld());
+	Out.Add({ TEXT("Pora dnia"), MenuLook >= 0 ? FString(LookNames[MenuLook]) : (Li ? Li->ClockText() : FString()) });
+	Out.Add({ TEXT("Czas plynie"), OnOff(Li ? Li->bClockRuns : true) });
+	Out.Add({ TEXT("Widok"), bFirstPerson ? TEXT("z bliska (1. osoba)") : TEXT("z gory (3. osoba)") });
+	Out.Add({ TEXT("Minimapa"), OnOff(bMinimap) });
+	Out.Add({ TEXT("Pomoc klawiszy"), OnOff(bHelp) });
+	Out.Add({ TEXT("Rozmycie miniatury"), OnOff(C && C->bMiniature) });
+	Out.Add({ TEXT("Licznik FPS"), OnOff(bShowFps) });
+	Out.Add({ TEXT("Glosnosc"), FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Volume * 100.f)) });
+	Out.Add({ TEXT("Wroc do gry"), TEXT("Esc") });
+	Out.Add({ TEXT("Wyjdz z gry"), TEXT("") });
+}
+
+void AWorldPlayerController::SetMenu(bool b)
+{
+	bMenu = b;
+	if (b) MenuSel = 0;
+	SetPause(b);
+}
+
+void AWorldPlayerController::MenuChange(int32 Row, int32 Dir)
+{
+	TActorIterator<AWorldLighting> Li(GetWorld());
+	AWorldCameraPawn* C = Cam();
+	switch (Row)
+	{
+	case 0:
+		MenuLook = MenuLook < 0 ? (Dir > 0 ? 0 : 3) : (MenuLook + Dir + 4) % 4;
+		if (Li) { Li->SetHour(LookHours[MenuLook]); Li->bClockRuns = false; }   // a picked look stays until the clock is let run
+		break;
+	case 1: if (Li) { Li->bClockRuns = !Li->bClockRuns; if (Li->bClockRuns) MenuLook = -1; } break;
+	case 2: ToggleView(); break;
+	case 3: bMinimap = !bMinimap; break;
+	case 4: bHelp = !bHelp; break;
+	case 5: if (C) C->bMiniature = !C->bMiniature; break;
+	case 6: bShowFps = !bShowFps; break;
+	case 7:
+		Volume = FMath::Clamp(FMath::RoundToFloat((Volume + Dir * 0.1f) * 10.f) / 10.f, 0.f, 1.f);
+		if (FAudioDeviceHandle A = GetWorld()->GetAudioDevice()) A->SetTransientPrimaryVolume(Volume);
+		break;
+	case 8: SetMenu(false); break;
+	case 9: UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); break;
+	default: break;
+	}
 }

@@ -14,4 +14,6 @@ public:
 private:
 	/** v2.4: map of the area around the player, turned with the camera (camera forward = up), bottom right */
 	void DrawMinimap(const class AWorldPlayerController* PC);
+	/** v2.9.1 options menu: a panel on the left (Esc) */
+	void DrawMenu(const class AWorldPlayerController* PC);
 };

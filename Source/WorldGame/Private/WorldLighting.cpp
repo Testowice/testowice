@@ -93,6 +93,8 @@ AWorldLighting::AWorldLighting()
 void AWorldLighting::BeginPlay()
 {
 	Super::BeginPlay();
+	// v2.9.1 a little more colour with the toy palette (white clay: neutral 1.0)
+	if (!FParse::Param(FCommandLine::Get(), TEXT("world_clay"))) { Post->Settings.ColorSaturation = FVector4(1.15f, 1.15f, 1.15f, 1.f); }
 	Hour = StartHour;
 	FParse::Value(FCommandLine::Get(), TEXT("-world_time="), Hour);
 	Apply();
@@ -109,7 +111,7 @@ FString AWorldLighting::ClockText() const
 void AWorldLighting::Tick(float Dt)
 {
 	Super::Tick(Dt);
-	float Adv = Dt * 24.f / FMath::Max(10.f, DayLengthSec);
+	float Adv = bClockRuns ? Dt * 24.f / FMath::Max(10.f, DayLengthSec) : 0.f;
 	if (SkipLeft > 0.f)
 	{
 		const float Fast = FMath::Min(SkipLeft, Dt * 3.f);   // 12 h in 4 s
@@ -126,14 +128,15 @@ void AWorldLighting::Apply()
 	const float SunSin = FMath::Sin((Hour - 6.f) / 12.f * PI);
 	const float Elev = 55.f * SunSin;
 	const float Day = SStep(-0.02f, 0.22f, SunSin);
-	const float Night = 1.f - SStep(-0.16f, 0.06f, SunSin);
+	const float Night = 1.f - SStep(-0.30f, 0.04f, SunSin);   // v2.9.1 a longer evening (was -0.16 .. 0.06)
 	NightNow = Night;
 
 	if (SunSin > -0.02f)
 	{
 		Sun->SetWorldRotation(FRotator(-FMath::Max(Elev, 2.f), 125.f + (Hour - 12.f) * 15.f, 0.f));
+		// v2.9.1 (author "kolory?? maja byc biale?", then "dzien zachod wieczor"): sunset stays warm but lighter, colours readable
 		const float Low = 1.f - SStep(0.05f, 0.45f, SunSin);
-		Sun->SetLightColor(FMath::Lerp(FLinearColor::White, FLinearColor(1.0f, 0.70f, 0.45f), Low));
+		Sun->SetLightColor(FMath::Lerp(FLinearColor::White, FLinearColor(1.0f, 0.80f, 0.62f), Low));   // warm, not brown
 		Sun->SetIntensity(SunLux * Day + MoonLux * Night * 0.2f);
 	}
 	else
@@ -145,8 +148,16 @@ void AWorldLighting::Apply()
 		Sun->SetIntensity(MoonLux * Night);
 	}
 	Fill->SetIntensity(NightFillLux * Night);
-	SkyLight->SetIntensity(FMath::Lerp(1.0f, 0.6f, Night));
-	Post->Settings.AutoExposureBias = FMath::Lerp(DayExposure, NightExposure, Night);
+	// v2.9.1 low sun: more sky light, a brighter exposure and a cooler white balance, so evenings keep their colours
+	const float Dusk = (1.f - SStep(0.08f, 0.5f, SunSin)) * (1.f - Night);
+	SkyLight->SetIntensity(FMath::Lerp(1.0f, 0.6f, Night) + 1.0f * Dusk);
+	Post->Settings.AutoExposureBias = FMath::Lerp(DayExposure, NightExposure, Night) + 1.1f * Dusk;
+	Post->Settings.WhiteTemp = 5800.f - 600.f * Dusk;
+	// evening (sun just down, before full night): blue sky light, a little more exposure so colours still read
+	const float Eve = SStep(0.05f, 0.5f, Night) * (1.f - SStep(0.8f, 1.f, Night));
+	SkyLight->SetLightColor(FMath::Lerp(FLinearColor::White, FLinearColor(0.70f, 0.80f, 1.0f), Eve));
+	Post->Settings.AutoExposureBias += 1.5f * Eve;
+	SkyLight->SetIntensity(SkyLight->Intensity + 0.8f * Eve);
 	Post->Settings.bOverride_BloomIntensity = true;
 	Post->Settings.BloomIntensity = FMath::Lerp(0.3f, 0.9f, Night);
 	Fog->SetFogInscatteringColor(FMath::Lerp(FLinearColor(0.45f, 0.55f, 0.75f), FLinearColor(0.02f, 0.03f, 0.06f), Night));
