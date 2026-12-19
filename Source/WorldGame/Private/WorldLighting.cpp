@@ -1,13 +1,29 @@
 ﻿#include "WorldLighting.h"
+#include "WorldDiorama.h"
+#include "WorldCameraPawn.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PostProcessComponent.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+float AWorldLighting::NightNow = 0.f;
+
+namespace
+{
+	float SStep(float A, float B, float X) { const float T = FMath::Clamp((X - A) / (B - A), 0.f, 1.f); return T * T * (3.f - 2.f * T); }
+}
 
 AWorldLighting::AWorldLighting()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostPhysics;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
 	Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Sun"));
@@ -18,6 +34,17 @@ AWorldLighting::AWorldLighting()
 	Sun->SetLightColor(FLinearColor::White);   // v2.2: neutral (author: white, not cream)
 	Sun->LightSourceAngle = 4.f;           // wide sun = soft shadow edges, toy look
 	Sun->SetAtmosphereSunLight(true);
+
+	// v2.5: at night a weak blue light from straight above stands in for the dark sky (no shadows)
+	Fill = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Fill"));
+	Fill->SetupAttachment(RootComponent);
+	Fill->SetMobility(EComponentMobility::Movable);
+	Fill->SetRelativeRotation(FRotator(-80.f, 30.f, 0.f));
+	Fill->SetIntensity(0.f);
+	Fill->SetLightColor(FLinearColor(0.55f, 0.65f, 1.0f));
+	Fill->SetCastShadows(false);
+	Fill->SetAtmosphereSunLight(false);
+	Fill->ForwardShadingPriority = -1;
 
 	Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Atmosphere"));
 	Atmosphere->SetupAttachment(RootComponent);
@@ -45,4 +72,106 @@ AWorldLighting::AWorldLighting()
 	P.bOverride_ColorContrast = true;                   P.ColorContrast = FVector4(1.08f, 1.08f, 1.08f, 1.f);   // v2.3 shapes read better
 	P.bOverride_VignetteIntensity = true;               P.VignetteIntensity = 0.35f;
 	P.bOverride_BloomIntensity = true;                  P.BloomIntensity = 0.3f;
+
+	// v2.5: real lamp lights for the street lamps nearest the camera (the rest only glow)
+	for (int32 i = 0; i < 12; ++i)
+	{
+		UPointLightComponent* L = CreateDefaultSubobject<UPointLightComponent>(*FString::Printf(TEXT("Lamp%d"), i));
+		L->SetupAttachment(RootComponent);
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetIntensityUnits(ELightUnits::Candelas);
+		L->SetIntensity(0.f);
+		L->SetAttenuationRadius(1300.f);
+		L->SetLightColor(FLinearColor(1.0f, 0.78f, 0.52f));
+		L->SetCastShadows(false);
+		L->SetSourceRadius(20.f);
+		L->SetVisibility(false);
+		LampLights.Add(L);
+	}
+}
+
+void AWorldLighting::BeginPlay()
+{
+	Super::BeginPlay();
+	Hour = StartHour;
+	FParse::Value(FCommandLine::Get(), TEXT("-world_time="), Hour);
+	Apply();
+}
+
+void AWorldLighting::SkipHalfDay() { SkipLeft = 12.f; }
+
+FString AWorldLighting::ClockText() const
+{
+	const int32 Min = FMath::FloorToInt(FMath::Fmod(Hour, 24.f) * 60.f);
+	return FString::Printf(TEXT("%02d:%02d"), Min / 60, Min % 60);
+}
+
+void AWorldLighting::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	float Adv = Dt * 24.f / FMath::Max(10.f, DayLengthSec);
+	if (SkipLeft > 0.f)
+	{
+		const float Fast = FMath::Min(SkipLeft, Dt * 3.f);   // 12 h in 4 s
+		SkipLeft -= Fast;
+		Adv += Fast;
+	}
+	Hour = FMath::Fmod(Hour + Adv, 24.f);
+	Apply();
+}
+
+void AWorldLighting::Apply()
+{
+	// sun height: up at 6, highest (55 deg) at 12, down at 18
+	const float SunSin = FMath::Sin((Hour - 6.f) / 12.f * PI);
+	const float Elev = 55.f * SunSin;
+	const float Day = SStep(-0.02f, 0.22f, SunSin);
+	const float Night = 1.f - SStep(-0.16f, 0.06f, SunSin);
+	NightNow = Night;
+
+	if (SunSin > -0.02f)
+	{
+		Sun->SetWorldRotation(FRotator(-FMath::Max(Elev, 2.f), 125.f + (Hour - 12.f) * 15.f, 0.f));
+		const float Low = 1.f - SStep(0.05f, 0.45f, SunSin);
+		Sun->SetLightColor(FMath::Lerp(FLinearColor::White, FLinearColor(1.0f, 0.70f, 0.45f), Low));
+		Sun->SetIntensity(SunLux * Day + MoonLux * Night * 0.2f);
+	}
+	else
+	{
+		// moon: high in the opposite part of the sky, weak and blue
+		const float MoonSin = FMath::Sin((Hour - 18.f) / 12.f * PI);
+		Sun->SetWorldRotation(FRotator(-FMath::Max(20.f, 50.f * FMath::Abs(MoonSin)), 305.f + (Hour - 24.f) * 15.f, 0.f));
+		Sun->SetLightColor(FLinearColor(0.62f, 0.72f, 1.0f));
+		Sun->SetIntensity(MoonLux * Night);
+	}
+	Fill->SetIntensity(NightFillLux * Night);
+	SkyLight->SetIntensity(FMath::Lerp(1.0f, 0.6f, Night));
+	Post->Settings.AutoExposureBias = FMath::Lerp(DayExposure, NightExposure, Night);
+	Post->Settings.bOverride_BloomIntensity = true;
+	Post->Settings.BloomIntensity = FMath::Lerp(0.3f, 0.9f, Night);
+	Fog->SetFogInscatteringColor(FMath::Lerp(FLinearColor(0.45f, 0.55f, 0.75f), FLinearColor(0.02f, 0.03f, 0.06f), Night));
+
+	TActorIterator<AWorldDiorama> It(GetWorld());
+	AWorldDiorama* D = It ? *It : nullptr;
+	if (D && !FMath::IsNearlyEqual(D->GetNight(), Night, 0.002f)) D->SetNight(Night);
+
+	// lamp lights at the nearest street lamps (checked a few times a second)
+	const float LampOn = SStep(0.15f, 0.6f, Night);
+	LampTimer -= GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.f;
+	if (D && LampTimer <= 0.f)
+	{
+		LampTimer = 0.3f;
+		FVector Focus = FVector::ZeroVector;
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+			if (const AWorldCameraPawn* C = Cast<AWorldCameraPawn>(PC->GetPawn())) Focus = C->Focus;
+		TArray<FVector> Near = D->LampHeads;
+		Near.Sort([&](const FVector& A, const FVector& B) { return FVector::DistSquared2D(A, Focus) < FVector::DistSquared2D(B, Focus); });
+		for (int32 i = 0; i < LampLights.Num(); ++i)
+		{
+			const bool bUse = i < Near.Num() && LampOn > 0.01f;
+			LampLights[i]->SetVisibility(bUse);
+			if (bUse) LampLights[i]->SetWorldLocation(Near[i]);
+		}
+	}
+	for (UPointLightComponent* L : LampLights) L->SetIntensity(LampCandela * LampOn);
 }
